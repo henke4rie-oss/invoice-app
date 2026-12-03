@@ -1,15 +1,16 @@
 """Database layer: URL handling, migrations stay in sync with the models, Postgres enforces the rules."""
+
 from datetime import timedelta
 from pathlib import Path
 
 import pytest
-from alembic import command
 from alembic.autogenerate import compare_metadata
 from alembic.config import Config
 from alembic.migration import MigrationContext
 from sqlalchemy import delete, inspect, text
 from sqlalchemy.exc import IntegrityError
 
+from alembic import command
 from app.config import Settings
 from app.db import Base, engine, utcnow
 from app.models import Client, Invoice, Reminder, User
@@ -21,16 +22,24 @@ def _alembic_config() -> Config:
 
 # ---------- URL handling ----------
 
-@pytest.mark.parametrize("given, expected", [
-    ("postgres://u:p@host:5432/db", "postgresql+psycopg://u:p@host:5432/db"),
-    ("postgresql://u:p@host/db?sslmode=require", "postgresql+psycopg://u:p@host/db?sslmode=require"),
-    ("postgresql+psycopg://u:p@host/db", "postgresql+psycopg://u:p@host/db"),
-])
+
+@pytest.mark.parametrize(
+    "given, expected",
+    [
+        ("postgres://u:p@host:5432/db", "postgresql+psycopg://u:p@host:5432/db"),
+        (
+            "postgresql://u:p@host/db?sslmode=require",
+            "postgresql+psycopg://u:p@host/db?sslmode=require",
+        ),
+        ("postgresql+psycopg://u:p@host/db", "postgresql+psycopg://u:p@host/db"),
+    ],
+)
 def test_hosted_database_urls_use_the_psycopg_driver(given, expected):
     assert Settings(database_url=given).database_url == expected
 
 
 # ---------- migrations ----------
+
 
 def test_migrations_match_the_models():
     """If this fails, a model changed without a migration: run `alembic revision --autogenerate`."""
@@ -45,18 +54,27 @@ def test_migrations_roundtrip_down_and_up():
         command.downgrade(config, "base")
         assert set(inspect(engine).get_table_names()) == {"alembic_version"}
     finally:
-        command.upgrade(config, "head")  # always leave the schema in place for the other tests
-    assert {"users", "clients", "invoices", "reminders"} <= set(inspect(engine).get_table_names())
+        command.upgrade(
+            config, "head"
+        )  # always leave the schema in place for the other tests
+    assert {"users", "clients", "invoices", "reminders"} <= set(
+        inspect(engine).get_table_names()
+    )
 
 
 def test_foreign_keys_are_indexed():
     inspector = inspect(engine)
     assert "ix_clients_user_id" in {i["name"] for i in inspector.get_indexes("clients")}
-    assert "ix_invoices_client_id" in {i["name"] for i in inspector.get_indexes("invoices")}
-    assert "ix_reminders_invoice_id" in {i["name"] for i in inspector.get_indexes("reminders")}
+    assert "ix_invoices_client_id" in {
+        i["name"] for i in inspector.get_indexes("invoices")
+    }
+    assert "ix_reminders_invoice_id" in {
+        i["name"] for i in inspector.get_indexes("reminders")
+    }
 
 
 # ---------- constraints Postgres enforces ----------
+
 
 def _user(db, email="db@example.com"):
     user = User(email=email, password_hash="x")
@@ -74,8 +92,16 @@ def _client(db, user):
 
 def _invoice(db, user, client, number="INV-1", status="draft"):
     now = utcnow()
-    invoice = Invoice(user_id=user.id, client_id=client.id, number=number, amount_cents=100, currency="ZAR",
-                      issue_date=now, due_date=now + timedelta(days=30), status=status)
+    invoice = Invoice(
+        user_id=user.id,
+        client_id=client.id,
+        number=number,
+        amount_cents=100,
+        currency="ZAR",
+        issue_date=now,
+        due_date=now + timedelta(days=30),
+        status=status,
+    )
     db.add(invoice)
     db.flush()
     return invoice
@@ -112,7 +138,11 @@ def test_deleting_a_user_cascades_to_everything_they_own(db_session):
     user = _user(db_session)
     client = _client(db_session, user)
     invoice = _invoice(db_session, user, client)
-    db_session.add(Reminder(invoice_id=invoice.id, sent_at=utcnow(), channel="email", status="sent"))
+    db_session.add(
+        Reminder(
+            invoice_id=invoice.id, sent_at=utcnow(), channel="email", status="sent"
+        )
+    )
     db_session.flush()
 
     db_session.execute(delete(User).where(User.id == user.id))
@@ -130,12 +160,17 @@ def test_email_is_unique(db_session):
 
 # ---------- production guard ----------
 
+
 def test_production_refuses_to_start_on_the_development_database(monkeypatch):
     from fastapi.testclient import TestClient
+
     from app.main import app
+
     monkeypatch.setattr("app.main.settings.debug", False)
     monkeypatch.setattr("app.main.settings.secret_key", "x" * 40)
-    monkeypatch.setattr("app.main.settings.database_url", "postgresql+psycopg://invoice:invoice@localhost:5433/invoice")
-    with pytest.raises(RuntimeError, match="DATABASE_URL"):
-        with TestClient(app):
-            pass
+    monkeypatch.setattr(
+        "app.main.settings.database_url",
+        "postgresql+psycopg://invoice:invoice@localhost:5433/invoice",
+    )
+    with pytest.raises(RuntimeError, match="DATABASE_URL"), TestClient(app):
+        pass
