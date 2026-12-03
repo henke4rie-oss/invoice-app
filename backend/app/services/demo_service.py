@@ -3,6 +3,7 @@
 The demo user has a random, unrecoverable password (it can only be entered through
 POST /api/auth/demo), never sends real email, and is re-seeded on a schedule.
 """
+
 import logging
 import secrets
 import shutil
@@ -26,11 +27,21 @@ DEMO_BUSINESS_NAME = "Northwind Studio"
 # (name, company, email, phone)
 _CLIENTS = [
     ("Thandi Mokoena", "Bluegum Café", "thandi.mokoena@example.com", "+27 82 555 0101"),
-    ("Liam van der Merwe", "Harbour Print Co.", "liam.vdm@example.org", "+27 83 555 0102"),
+    (
+        "Liam van der Merwe",
+        "Harbour Print Co.",
+        "liam.vdm@example.org",
+        "+27 83 555 0102",
+    ),
     ("Priya Naidoo", "Lotus Interiors", "priya.naidoo@example.net", "+27 84 555 0103"),
     ("Marc Dubois", "Atelier Dubois", "marc.dubois@example.com", "+33 6 55 55 01 04"),
     ("Zanele Khumalo", "Khumalo Logistics", "zanele@example.org", "+27 71 555 0105"),
-    ("Ethan Brooks", "Brooks & Co. Legal", "ethan.brooks@example.net", "+1 415 555 0106"),
+    (
+        "Ethan Brooks",
+        "Brooks & Co. Legal",
+        "ethan.brooks@example.net",
+        "+1 415 555 0106",
+    ),
 ]
 
 # (number, client index, amount_cents, currency, issued N days ago, due in N days (negative = past), status, notes)
@@ -66,11 +77,15 @@ _REMINDERS = [
 ]
 
 # Example logo shown on the demo business (regenerate with backend/scripts/make_demo_logo.py)
-_DEMO_LOGO = Path(__file__).resolve().parent.parent / "demo_assets" / "northwind-logo.png"
+_DEMO_LOGO = (
+    Path(__file__).resolve().parent.parent / "demo_assets" / "northwind-logo.png"
+)
 
 
 def get_demo_user(db: Session) -> User | None:
-    return db.query(User).filter(User.email == DEMO_EMAIL, User.is_demo.is_(True)).first()
+    return (
+        db.query(User).filter(User.email == DEMO_EMAIL, User.is_demo.is_(True)).first()
+    )
 
 
 def _wipe(db: Session, user: User) -> None:
@@ -80,7 +95,9 @@ def _wipe(db: Session, user: User) -> None:
     db.execute(delete(Invoice).where(Invoice.user_id == user.id))
     db.execute(delete(Client).where(Client.user_id == user.id))
     if user.logo_path:
-        (Path(settings.logos_dir) / user.logo_path.split("/")[-1]).unlink(missing_ok=True)
+        (Path(settings.logos_dir) / user.logo_path.split("/")[-1]).unlink(
+            missing_ok=True
+        )
         user.logo_path = None
 
 
@@ -101,9 +118,15 @@ def reset_demo_data(db: Session) -> User:
     user = db.query(User).filter(User.email == DEMO_EMAIL).first()
     if user is not None and not user.is_demo:
         # A real account already owns this address: never touch it.
-        raise RuntimeError("A regular account already uses the demo email; demo mode is unavailable")
+        raise RuntimeError(
+            "A regular account already uses the demo email; demo mode is unavailable"
+        )
     if user is None:
-        user = User(email=DEMO_EMAIL, password_hash=hash_password(secrets.token_urlsafe(32)), is_demo=True)
+        user = User(
+            email=DEMO_EMAIL,
+            password_hash=hash_password(secrets.token_urlsafe(32)),
+            is_demo=True,
+        )
         db.add(user)
         db.flush()
 
@@ -115,19 +138,44 @@ def reset_demo_data(db: Session) -> User:
     today = now.replace(hour=0, minute=0, second=0, microsecond=0)
 
     clients = [
-        Client(user_id=user.id, name=name, company=company, email=email, phone=phone, created_at=now, updated_at=now)
+        Client(
+            user_id=user.id,
+            name=name,
+            company=company,
+            email=email,
+            phone=phone,
+            created_at=now,
+            updated_at=now,
+        )
         for name, company, email, phone in _CLIENTS
     ]
     db.add_all(clients)
     db.flush()
 
     invoices = {}
-    for number, client_idx, amount, currency, issued_ago, due_in, status, notes in _INVOICES:
+    for (
+        number,
+        client_idx,
+        amount,
+        currency,
+        issued_ago,
+        due_in,
+        status,
+        notes,
+    ) in _INVOICES:
         issued = today - timedelta(days=issued_ago)
         invoices[number] = Invoice(
-            user_id=user.id, client_id=clients[client_idx].id, number=number, amount_cents=amount,
-            currency=currency, issue_date=issued, due_date=today + timedelta(days=due_in),
-            status=status, notes=notes, created_at=issued, updated_at=issued,
+            user_id=user.id,
+            client_id=clients[client_idx].id,
+            number=number,
+            amount_cents=amount,
+            currency=currency,
+            issue_date=issued,
+            due_date=today + timedelta(days=due_in),
+            status=status,
+            notes=notes,
+            created_at=issued,
+            updated_at=issued,
         )
     db.add_all(invoices.values())
     db.flush()
@@ -138,12 +186,25 @@ def reset_demo_data(db: Session) -> User:
         invoice = invoices[number]
         link = None
         if channel == "whatsapp" and status == "sent":
-            digits = "".join(ch for ch in client_phone[invoice.client_id] if ch.isdigit())
-            text = urllib.parse.quote(f"Reminder: invoice {number} is overdue. Thank you!")
+            digits = "".join(
+                ch for ch in (client_phone[invoice.client_id] or "") if ch.isdigit()
+            )
+            text = urllib.parse.quote(
+                f"Reminder: invoice {number} is overdue. Thank you!"
+            )
             link = f"https://wa.me/{digits}?text={text}"
         sent_at = now - timedelta(days=sent_ago)
-        reminders.append(Reminder(invoice_id=invoice.id, sent_at=sent_at, channel=channel, status=status,
-                                  error=error, link=link, created_at=sent_at))
+        reminders.append(
+            Reminder(
+                invoice_id=invoice.id,
+                sent_at=sent_at,
+                channel=channel,
+                status=status,
+                error=error,
+                link=link,
+                created_at=sent_at,
+            )
+        )
     db.add_all(reminders)
 
     db.commit()

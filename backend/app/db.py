@@ -1,10 +1,11 @@
-from datetime import datetime, timezone
-from typing import Generator
+from collections.abc import Generator
+from datetime import UTC, datetime
 
 from sqlalchemy import MetaData, create_engine
 from sqlalchemy.orm import Session, declarative_base, sessionmaker
 
 from .config import settings
+
 
 def utcnow() -> datetime:
     """Naive UTC 'now' (replacement for the deprecated datetime.utcnow()).
@@ -12,7 +13,7 @@ def utcnow() -> datetime:
     Naive on purpose: every DateTime column is TIMESTAMP WITHOUT TIME ZONE holding UTC, so mixing in
     tz-aware datetimes would break comparisons.
     """
-    return datetime.now(timezone.utc).replace(tzinfo=None)
+    return datetime.now(UTC).replace(tzinfo=None)
 
 
 # pool_pre_ping: a managed Postgres drops idle connections; check before reusing one instead of failing a request
@@ -30,11 +31,13 @@ NAMING_CONVENTION = {
 }
 Base = declarative_base(metadata=MetaData(naming_convention=NAMING_CONVENTION))
 
+
 def get_db() -> Generator[Session, None, None]:
     db = SessionLocal()
     try:
         yield db
     finally:
         db.close()
+
 
 # The schema is managed by Alembic: run `alembic upgrade head` (see backend/alembic/).

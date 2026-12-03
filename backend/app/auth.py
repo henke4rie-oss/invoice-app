@@ -1,23 +1,30 @@
 import calendar
-from .db import utcnow
-from datetime import datetime, timedelta
+from datetime import timedelta
+
+import bcrypt
 from jose import JWTError
 from jose.jwt import decode, encode
+
 from .config import settings
-import bcrypt
+from .db import utcnow
 
 SECRET_KEY = settings.secret_key
 ALGORITHM = "HS256"
+
 
 def hash_password(password: str) -> str:
     salt = bcrypt.gensalt()
     hashed = bcrypt.hashpw(password.encode("utf-8"), salt)
     return hashed.decode("utf-8")
 
-def verify_password(hashed_password: str, plain_password: str) -> bool:
-    return bcrypt.checkpw(plain_password.encode("utf-8"), hashed_password.encode("utf-8"))
 
-def create_access_token(data: dict, expires_delta: timedelta = None):
+def verify_password(hashed_password: str, plain_password: str) -> bool:
+    return bcrypt.checkpw(
+        plain_password.encode("utf-8"), hashed_password.encode("utf-8")
+    )
+
+
+def create_access_token(data: dict, expires_delta: timedelta | None = None):
     to_encode = data.copy()
     if expires_delta:
         expire = utcnow() + expires_delta
@@ -26,6 +33,7 @@ def create_access_token(data: dict, expires_delta: timedelta = None):
     to_encode.update({"exp": expire})
     encoded_jwt = encode(to_encode, SECRET_KEY, algorithm=ALGORITHM)
     return encoded_jwt
+
 
 def user_stamp(user) -> int:
     """Identity stamp of an account: its creation time in microseconds since the epoch (UTC).
@@ -36,8 +44,10 @@ def user_stamp(user) -> int:
     created = user.created_at
     return calendar.timegm(created.utctimetuple()) * 1_000_000 + created.microsecond
 
+
 def create_user_token(user) -> str:
     return create_access_token({"sub": str(user.id), "uat": user_stamp(user)})
+
 
 def verify_token(token: str) -> dict:
     try:

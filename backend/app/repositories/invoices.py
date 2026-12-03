@@ -1,12 +1,22 @@
-from ..db import utcnow
-from sqlalchemy.orm import Session
-from ..models import Invoice, Client, Reminder
 from datetime import datetime
-from typing import Optional
 
-def create_invoice(db: Session, user_id: int, client_id: int, number: str,
-                   amount_cents: int, currency: str, issue_date: datetime,
-                   due_date: datetime, notes: Optional[str] = None) -> Invoice:
+from sqlalchemy.orm import Session
+
+from ..db import utcnow
+from ..models import Invoice
+
+
+def create_invoice(
+    db: Session,
+    user_id: int,
+    client_id: int,
+    number: str,
+    amount_cents: int,
+    currency: str,
+    issue_date: datetime,
+    due_date: datetime,
+    notes: str | None = None,
+) -> Invoice:
     db_invoice = Invoice(
         user_id=user_id,
         client_id=client_id,
@@ -18,19 +28,31 @@ def create_invoice(db: Session, user_id: int, client_id: int, number: str,
         notes=notes,
         status="draft",
         created_at=utcnow(),
-        updated_at=utcnow()
+        updated_at=utcnow(),
     )
     db.add(db_invoice)
     db.commit()
     db.refresh(db_invoice)
     return db_invoice
 
-def get_invoice_by_id(db: Session, invoice_id: int, user_id: int) -> Invoice | None:
-    return db.query(Invoice).filter(Invoice.id == invoice_id, Invoice.user_id == user_id).first()
 
-def get_invoices_by_user(db: Session, user_id: int, status: Optional[str] = None,
-                         client_id: Optional[int] = None, overdue: bool = False,
-                         skip: int = 0, limit: int = 100) -> list[Invoice]:
+def get_invoice_by_id(db: Session, invoice_id: int, user_id: int) -> Invoice | None:
+    return (
+        db.query(Invoice)
+        .filter(Invoice.id == invoice_id, Invoice.user_id == user_id)
+        .first()
+    )
+
+
+def get_invoices_by_user(
+    db: Session,
+    user_id: int,
+    status: str | None = None,
+    client_id: int | None = None,
+    overdue: bool = False,
+    skip: int = 0,
+    limit: int = 100,
+) -> list[Invoice]:
     query = db.query(Invoice).filter(Invoice.user_id == user_id)
     if status:
         query = query.filter(Invoice.status == status)
@@ -41,11 +63,19 @@ def get_invoices_by_user(db: Session, user_id: int, status: Optional[str] = None
         query = query.filter(Invoice.due_date < utcnow())
     return query.offset(skip).limit(limit).all()
 
-def update_invoice(db: Session, invoice: Invoice, client_id: Optional[int] = None,
-                   number: Optional[str] = None, amount_cents: Optional[int] = None,
-                   currency: Optional[str] = None, issue_date: Optional[datetime] = None,
-                   due_date: Optional[datetime] = None, notes: Optional[str] = None,
-                   status: Optional[str] = None) -> Invoice:
+
+def update_invoice(
+    db: Session,
+    invoice: Invoice,
+    client_id: int | None = None,
+    number: str | None = None,
+    amount_cents: int | None = None,
+    currency: str | None = None,
+    issue_date: datetime | None = None,
+    due_date: datetime | None = None,
+    notes: str | None = None,
+    status: str | None = None,
+) -> Invoice:
     if client_id is not None:
         invoice.client_id = client_id
     if number is not None:
@@ -67,9 +97,11 @@ def update_invoice(db: Session, invoice: Invoice, client_id: Optional[int] = Non
     db.refresh(invoice)
     return invoice
 
+
 def delete_invoice(db: Session, invoice: Invoice) -> None:
     db.delete(invoice)
     db.commit()
+
 
 ALLOWED_TRANSITIONS = {
     "draft": ["sent", "paid", "cancelled", "overdue"],
@@ -77,9 +109,11 @@ ALLOWED_TRANSITIONS = {
     "overdue": ["paid", "cancelled"],
 }
 
+
 def check_transition(current: str, new_status: str) -> None:
     if new_status not in ALLOWED_TRANSITIONS.get(current, []):
         raise ValueError(f"Invalid status transition from {current} to {new_status}")
+
 
 def update_invoice_status(db: Session, invoice: Invoice, new_status: str) -> Invoice:
     check_transition(invoice.status, new_status)
