@@ -31,14 +31,31 @@ jobs:
         with:
           python-version: "3.14"
           cache: pip
-          cache-dependency-path: backend/requirements.txt
+          cache-dependency-path: backend/requirements-dev.txt
 
       - name: Install dependencies
-        run: pip install -r backend/requirements.txt
+        run: pip install -r backend/requirements-dev.txt
 
-      - name: Backend tests (deprecation warnings are errors)
+      - name: Ruff lint
         working-directory: backend
-        run: python -m pytest -q -W error::DeprecationWarning
+        run: ruff check .
+
+      - name: Ruff format check
+        working-directory: backend
+        run: ruff format --check .
+
+      - name: Mypy
+        working-directory: backend
+        run: python -m mypy .
+
+      - name: Backend tests with coverage (deprecation warnings are errors)
+        working-directory: backend
+        run: python -m pytest -q -W error::DeprecationWarning --cov=app --cov-report=term-missing
+
+      - name: Dependency audit (report only, see docs/adr/005-pip-audit-report-only.md)
+        continue-on-error: true
+        working-directory: backend
+        run: python -m pip_audit -r requirements.txt
 
       - name: Frontend scripts parse
         run: |
@@ -51,3 +68,14 @@ jobs:
               pathlib.Path(sys.argv[1], f"script{i}.js").write_text(body)
           EOF
           for f in "$RUNNER_TEMP"/script*.js; do node --check "$f"; done
+
+  gitleaks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
