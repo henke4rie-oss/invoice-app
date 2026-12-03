@@ -30,7 +30,6 @@ NAMING_CONVENTION = {
 }
 Base = declarative_base(metadata=MetaData(naming_convention=NAMING_CONVENTION))
 
-# Dependency to get DB session
 def get_db() -> Generator[Session, None, None]:
     db = SessionLocal()
     try:

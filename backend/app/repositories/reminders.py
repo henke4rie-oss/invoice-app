@@ -22,7 +22,6 @@ def create_reminder(db: Session, invoice_id: int, sent_at: datetime,
     return db_reminder
 
 def get_reminders_by_invoice(db: Session, invoice_id: int, user_id: int) -> list[Reminder]:
-    # Verify invoice belongs to user before returning reminders
     invoice = db.query(Invoice).filter(Invoice.id == invoice_id, Invoice.user_id == user_id).first()
     if not invoice:
         return []

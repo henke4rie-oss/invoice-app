@@ -1,7 +1,6 @@
 import pytest
 
 
-# Helper to create test user and client
 def create_test_user_and_client(auth_helper, client, get_headers):
     """Helper to create a test user and client"""
     register, login, _ = auth_helper
@@ -10,16 +9,13 @@ def create_test_user_and_client(auth_helper, client, get_headers):
     email = f"reminder_test_{uuid.uuid4()}@example.com"
     password = "testpassword123"
     
-    # Register user
     register_response = register(email, password)
     assert register_response.status_code == 201
     
-    # Login to get token
     login_response = login(email, password)
     assert login_response.status_code == 200
     token = login_response.json()["access_token"]
     
-    # Create a client
     client_data = {"name": "Test Client", "email": "client@example.com"}
     response = client.post("/api/clients", json=client_data, headers=get_headers(token))
     assert response.status_code == 201
@@ -27,12 +23,10 @@ def create_test_user_and_client(auth_helper, client, get_headers):
     
     return email, password, token, client_id
 
-# Test sending reminder
 def test_send_reminder(auth_helper, client, get_headers):
     """Test sending a reminder"""
     email, password, token, client_id = create_test_user_and_client(auth_helper, client, get_headers)
     
-    # Create an invoice
     invoice_data = {
         "client_id": client_id,
         "number": "INV-REMINDER-TEST",
@@ -46,7 +40,6 @@ def test_send_reminder(auth_helper, client, get_headers):
     assert response.status_code == 201
     invoice_id = response.json()["id"]
     
-    # Send reminder (empty JSON body since channel is optional with default)
     response = client.post(f"/api/invoices/{invoice_id}/reminders", json={}, headers=get_headers(token))
     assert response.status_code == 201
     
@@ -56,12 +49,10 @@ def test_send_reminder(auth_helper, client, get_headers):
     assert reminder_data["status"] == "sent"
     assert "id" in reminder_data
 
-# Test reminder deduplication
 def test_reminder_deduplication(auth_helper, client, get_headers):
     """Test that reminders are skipped if already sent today"""
     email, password, token, client_id = create_test_user_and_client(auth_helper, client, get_headers)
     
-    # Create an invoice
     invoice_data = {
         "client_id": client_id,
         "number": "INV-DEDUP-TEST",
@@ -75,14 +66,12 @@ def test_reminder_deduplication(auth_helper, client, get_headers):
     assert response.status_code == 201
     invoice_id = response.json()["id"]
     
-    # Send first reminder
     response = client.post(f"/api/invoices/{invoice_id}/reminders", json={}, headers=get_headers(token))
     assert response.status_code == 201
     
     first_reminder = response.json()
     assert first_reminder["status"] == "sent"
     
-    # Send second reminder (should be skipped)
     response = client.post(f"/api/invoices/{invoice_id}/reminders", json={}, headers=get_headers(token))
     assert response.status_code == 201
     
@@ -91,12 +80,10 @@ def test_reminder_deduplication(auth_helper, client, get_headers):
     assert second_reminder["status"] == "skipped"
     assert "Duplicate today" in second_reminder.get("error", "")
 
-# Test reminder for paid invoice (should fail)
 def test_reminder_for_paid_invoice(auth_helper, client, get_headers):
     """Test sending reminder for paid invoice returns 409"""
     email, password, token, client_id = create_test_user_and_client(auth_helper, client, get_headers)
     
-    # Create and pay an invoice (need to go through sent status first)
     invoice_data = {
         "client_id": client_id,
         "number": "INV-PAID-TEST",
@@ -110,29 +97,24 @@ def test_reminder_for_paid_invoice(auth_helper, client, get_headers):
     assert response.status_code == 201
     invoice_id = response.json()["id"]
     
-    # First transition to sent status
     response = client.patch(f"/api/invoices/{invoice_id}/status",
                           json={"status": "sent"},
                           headers=get_headers(token))
     assert response.status_code == 200
     
-    # Then transition to paid status
     response = client.patch(f"/api/invoices/{invoice_id}/status",
                           json={"status": "paid"},
                           headers=get_headers(token))
     assert response.status_code == 200
     
-    # Try to send reminder (should fail)
     response = client.post(f"/api/invoices/{invoice_id}/reminders", json={}, headers=get_headers(token))
     assert response.status_code == 409
     assert "paid" in response.text.lower()
 
-# Test listing reminders
 def test_list_reminders(auth_helper, client, get_headers):
     """Test listing reminders"""
     email, password, token, client_id = create_test_user_and_client(auth_helper, client, get_headers)
     
-    # Create an invoice
     invoice_data = {
         "client_id": client_id,
         "number": "INV-LIST-TEST",
@@ -146,11 +128,9 @@ def test_list_reminders(auth_helper, client, get_headers):
     assert response.status_code == 201
     invoice_id = response.json()["id"]
     
-    # Send a reminder
     response = client.post(f"/api/invoices/{invoice_id}/reminders", json={}, headers=get_headers(token))
     assert response.status_code == 201
     
-    # List reminders
     response = client.get(f"/api/invoices/{invoice_id}/reminders", headers=get_headers(token))
     assert response.status_code == 200
     

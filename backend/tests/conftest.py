@@ -96,7 +96,6 @@ def db_session(client):
     gen.close()
 
 
-# Auth helper fixture that returns response functions
 @pytest.fixture
 def auth_helper(client):
     """Helper for auth operations"""
@@ -147,7 +146,6 @@ def create_user(client):
     
     return _create_user
 
-# Helper to create test headers
 @pytest.fixture
 def get_headers():
     def _get_headers(token):

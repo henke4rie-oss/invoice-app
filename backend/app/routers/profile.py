@@ -60,7 +60,7 @@ async def upload_logo(
     file_size = 0
     content = await file.read()
     file_size = len(content)
-    if file_size > 2 * 1024 * 1024:  # 2MB
+    if file_size > 2 * 1024 * 1024:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="File size must be <= 2MB")
 
     allowed_extensions = {'png', 'jpg', 'jpeg', 'gif', 'webp'}
@@ -110,7 +110,6 @@ def get_logo(
     if not profile or not profile.logo_path:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Logo not found")
 
-    # Extract filename from path
     filename = profile.logo_path.split('/')[-1]
     logos_dir = Path(settings.logos_dir)
     file_path = logos_dir / filename

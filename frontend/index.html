@@ -947,7 +947,6 @@
         const TOKEN_KEY = 'invoice_app_token';
         const THEME_KEY = 'invoice_theme';
 
-        // App state
         let currentUser = null;
         let currentTab = 'dashboard';
         let clientsData = [];
@@ -1529,7 +1528,6 @@
             $('overdue-count').textContent = dashboard.overdue_count || 0;
             $('reminders-sent').textContent = dashboard.reminders_sent_30d || 0;
 
-            // Status summary
             const byStatus = Object.entries(dashboard.by_status || {}).sort(([a], [b]) => {
                 const ia = STATUS_ORDER.indexOf(a), ib = STATUS_ORDER.indexOf(b);
                 return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib);
@@ -1540,7 +1538,6 @@
                     ${pill(status)}
                 </div>`).join('') || '<div class="empty-state" style="grid-column: 1 / -1; padding: 1.5rem 0;"><p style="margin: 0;">No invoices yet.</p></div>';
 
-            // Currency summary
             $('currency-summary').innerHTML = Object.entries(dashboard.outstanding_by_currency || {}).map(([currency, amount]) => `
                 <div class="list-row">
                     <span class="strong mono">${escapeHtml(currency)}</span>
@@ -1548,7 +1545,6 @@
                     <span class="mono strong">${formatCurrency(amount, currency)}</span>
                 </div>`).join('') || '<div class="empty-state" style="padding: 1.5rem 0;"><p style="margin: 0;">Nothing outstanding. Nice.</p></div>';
 
-            // Recent activity (5 newest invoices)
             const clientById = new Map(clientsData.map(c => [c.id, c]));
             // Single pass keeping the 5 newest (no full sort)
             const recent = [];

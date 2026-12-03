@@ -90,7 +90,6 @@ class WhatsAppSender(Sender):
         due_date = invoice.due_date.strftime("%Y-%m-%d")
         message = f"Hi {invoice.client.name}, this is a reminder from {business_name} regarding invoice {invoice.number} for {amount} due on {due_date}. Please pay at your earliest convenience. Thank you!"
 
-        # Remove any non-digit characters for phone number
         digits = ''.join(filter(str.isdigit, client_phone))
         encoded_message = urllib.parse.quote(message)
         link = f"https://wa.me/{digits}?text={encoded_message}"
@@ -138,7 +137,6 @@ def send_reminder(db: Session, invoice_id: int, user_id: int, channel: str = "em
     if delivered_today >= settings.max_reminders_per_day and not invoice.user.is_demo:  # shared demo never delivers
         raise ReminderLimitError(f"Daily reminder limit reached ({settings.max_reminders_per_day}). Try again tomorrow.")
 
-    # Send via sender
     sender = DemoSender() if (channel == "email" and invoice.user.is_demo) else get_sender(channel)
     status, error, link = sender.send(invoice, channel)
     if status == "sent" and invoice.status == "draft":

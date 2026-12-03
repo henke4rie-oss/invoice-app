@@ -22,8 +22,7 @@ class Settings(BaseSettings):
     # Access-token lifetime. Short on purpose: tokens live in localStorage and cannot be revoked server-side.
     access_token_minutes: int = Field(default=120)
     # Number of trusted reverse proxies in front of the app (0 = none, use the socket address).
-    # With N > 0 the client IP is the Nth-from-right X-Forwarded-For entry, which the proxy chain appends
-    # and a client cannot forge. Never trust the leftmost entry: the client controls it.
+    # See docs/adr/001-client-ip-behind-proxies.md
     trusted_proxy_hops: int = Field(default=0, ge=0)
     # Real SMTP delivery is opt-in: with SMTP_HOST set but this false, reminders are only logged.
     allow_outbound_email: bool = Field(default=False)

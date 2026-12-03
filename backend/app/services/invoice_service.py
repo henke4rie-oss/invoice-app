@@ -12,7 +12,6 @@ def get_invoice_detail(db: Session, invoice_id: int, user_id: int) -> InvoiceOut
     invoice = get_invoice_by_id(db, invoice_id, user_id)
     if not invoice:
         return None
-    # Join client name into response (client name only)
     client = db.query(Client).filter(Client.id == invoice.client_id).first()
     data = InvoiceOut.model_validate(invoice)
     data.client_name = client.name if client else None

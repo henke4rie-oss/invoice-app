@@ -68,7 +68,6 @@ def update_invoice(db: Session, invoice: Invoice, client_id: Optional[int] = Non
     return invoice
 
 def delete_invoice(db: Session, invoice: Invoice) -> None:
-    # Deleting a invoice will cascade reminders and must ensure client deletion not blocked
     db.delete(invoice)
     db.commit()
 

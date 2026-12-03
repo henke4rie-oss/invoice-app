@@ -9,7 +9,6 @@ from typing import List, Optional
 
 router = APIRouter()
 
-# Reminder endpoints
 @router.get("/reminders", response_model=List[ReminderOut])
 def list_reminders(
     db: Session = Depends(get_db),
@@ -30,7 +29,6 @@ def run_due_reminders(
     result = trigger_overdue_reminders(db, current_user.id)
     return result
 
-# Invoice-specific reminders
 @router.post("/invoices/{invoice_id}/reminders", status_code=status.HTTP_201_CREATED, response_model=ReminderOut)
 def create_reminder_for_invoice(
     invoice_id: int,

@@ -9,7 +9,6 @@ from typing import List, Optional
 
 router = APIRouter()
 
-# Client endpoints
 @router.post("", status_code=status.HTTP_201_CREATED, response_model=ClientOut)
 def create_client(
     client_data: ClientCreate, 

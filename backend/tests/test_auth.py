@@ -11,21 +11,17 @@ def test_register_login_me(auth_helper):
     """Test successful registration, login, and get user info"""
     register, login, get_me = auth_helper
     
-    # Use unique email for test
     email = f"test_user_{pytest.__version__}@example.com"
     password = "testpassword123"
     
-    # Register new user
     response = register(email, password)
     assert response.status_code == 201
     assert "access_token" in response.json()
     
-    # Login with same credentials
     response = login(email, password)
     assert response.status_code == 200
     assert "access_token" in response.json()
     
-    # Get current user info
     response = get_me()
     assert response.status_code == 200
     user_data = response.json()
@@ -40,13 +36,10 @@ def test_duplicate_register(auth_helper, client):
     email = "duplicate@example.com"
     password = "testpassword123"
     
-    # First registration should succeed
     response = register(email, password)
     assert response.status_code == 201
     
-    # Second registration should fail with 400
     response = register(email, password)
-    # Register endpoint returns 400 for duplicate email
     assert response.status_code == 400
 
 def test_invalid_login(auth_helper, client):
@@ -56,11 +49,9 @@ def test_invalid_login(auth_helper, client):
     email = "test_user2@example.com"
     password = "testpassword123"
     
-    # Register user first
     response = register(email, password)
     assert response.status_code == 201
     
-    # Try login with wrong password
     response = client.post("/api/auth/login", json={
         "email": email,
         "password": "wrongpassword"
@@ -68,7 +59,6 @@ def test_invalid_login(auth_helper, client):
     assert response.status_code == 401
     assert "Invalid credentials" in response.text
     
-    # Try login with wrong email
     response = client.post("/api/auth/login", json={
         "email": "nonexistent@example.com",
         "password": password

@@ -14,8 +14,7 @@ if config.config_file_name is not None:
 
 target_metadata = Base.metadata
 
-# Arbitrary constant: concurrent `alembic upgrade head` runs (e.g. two instances starting together) queue up
-# behind this Postgres advisory lock instead of racing each other.
+# See docs/adr/002-migrations-at-startup-with-advisory-lock.md
 MIGRATION_LOCK_ID = 7263541
 
 

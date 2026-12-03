@@ -23,9 +23,6 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=15s \
   CMD python -c "import os,urllib.request as u; u.urlopen('http://127.0.0.1:%s/health' % os.environ.get('PORT','8000'))"
 
 # SECRET_KEY (>= 32 chars) and DATABASE_URL must be provided at runtime: the app refuses to start with DEBUG=false otherwise.
-# Migrations run before the server starts; `alembic upgrade head` is safe to repeat and serialises concurrent starts
-# with a Postgres advisory lock. If it fails (database unreachable) the container exits and the deploy is marked failed.
-# --no-proxy-headers: uvicorn must not rewrite the client address from X-Forwarded-For (with
-# --forwarded-allow-ips='*' it would take the leftmost entry, which the client controls and could
-# use to dodge the login rate limit). The app resolves the real client IP itself, using TRUSTED_PROXY_HOPS.
+# Migrations run before the server starts; see docs/adr/002-migrations-at-startup-with-advisory-lock.md
+# --no-proxy-headers: see docs/adr/001-client-ip-behind-proxies.md
 CMD ["sh", "-c", "alembic upgrade head && exec uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000} --no-proxy-headers"]

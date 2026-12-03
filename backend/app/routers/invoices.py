@@ -18,7 +18,6 @@ def _require_owned_client(db: Session, client_id: int, user_id: int) -> None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Client not found")
 
 
-# Invoice endpoints
 @router.post("", status_code=status.HTTP_201_CREATED, response_model=InvoiceOut)
 def create_invoice(
     invoice_data: InvoiceCreate,

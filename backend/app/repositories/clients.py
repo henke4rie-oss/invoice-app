@@ -46,7 +46,6 @@ def update_client(db: Session, client: Client, name: str | None = None,
     return client
 
 def delete_client(db: Session, client: Client) -> None:
-    # Business rule: reject if client has invoices
     if db.query(Invoice).filter(Invoice.client_id == client.id).first():
         raise ValueError("Cannot delete client with existing invoices")
     db.delete(client)
