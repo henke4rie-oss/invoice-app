@@ -32,25 +32,33 @@
 |---|---|---|
 | New env setting / default | `backend/app/config.py::Settings` | `backend/.env.example`, `README.md` config table |
 | New DB column | `backend/app/models.py` | guarded ALTER list in `backend/app/db.py::init_db`, `backend/app/schemas.py` |
-| Allowed invoice status moves | `backend/app/repositories/invoices.py::ALLOWED_TRANSITIONS` | `backend/app/models.py::Invoice` CheckConstraint, `backend/tests/test_invoices.py` |
+| Allowed invoice status moves | `backend/app/repositories/invoices.py::ALLOWED_TRANSITIONS` (draft->sent/paid/cancelled/overdue, sent->paid/overdue/cancelled, overdue->paid/cancelled) | `backend/tests/test_invoices.py` |
+| Add an invoice status (e.g. disputed) | `backend/app/models.py::Invoice` CheckConstraint + `backend/app/schemas.py::InvoiceUpdate` status Literal | `ALLOWED_TRANSITIONS`; `backend/app/routers/dashboard.py::UNPAID_STATUSES`/`CLOSED_STATUSES`; tuple in `backend/app/repositories/invoices.py::get_invoices_by_user`; `backend/app/services/invoice_service.py::mark_overdue_if_needed`; inline ("paid","cancelled") in `send_reminder`; `frontend/index.html::STATUS_PILL`, `frontend/index.html::STATUS_ORDER`, `#invoice-status-filter` options, `isOpen` in `frontend/index.html::renderInvoicesTable`; `backend/tests/test_demo.py` asserts the 5-status set |
 | Which statuses count as unpaid/overdue | `backend/app/routers/dashboard.py::UNPAID_STATUSES`, `backend/app/routers/dashboard.py::CLOSED_STATUSES` | `backend/app/repositories/invoices.py::get_invoices_by_user` (hardcoded tuple), `backend/app/services/invoice_service.py::mark_overdue_if_needed` |
-| Reminder email / WhatsApp text | `backend/app/services/reminder_service.py::SmtpSender`, `backend/app/services/reminder_service.py::WhatsAppSender` | `backend/tests/test_reminders.py` |
+| Reminder email / WhatsApp text | two copies: `backend/app/services/reminder_service.py::SmtpSender.send` (subject "Reminder: Invoice {number}" + body) and `backend/app/services/reminder_service.py::WhatsAppSender.send` (one line, URL-encoded into `https://wa.me/{digits}?text=`) | `LogSender`/`DemoSender` send nothing (return a reason only); `backend/tests/test_reminders.py` |
 | Which sender is used (log vs SMTP) | `backend/app/services/reminder_service.py::get_sender` | `backend/tests/test_security.py` |
-| Daily reminder cap / dedup rule | `backend/app/services/reminder_service.py::send_reminder` (cap = `backend/app/config.py::max_reminders_per_day`) | `backend/tests/test_security.py`, `backend/tests/test_review_fixes.py` |
-| Scheduler time / jobs | `backend/app/services/scheduler.py::start_scheduler` (`SCHEDULER_TIME`) | `backend/tests/test_scheduler.py` |
-| Rate-limited routes / limits | `backend/app/main.py::rate_limit_bucket` (`AUTH_RATE_LIMIT`, `AUTH_RATE_WINDOW`) | `render.yaml` (30 on Render), `backend/tests/test_security.py` |
+| Daily reminder cap (50) / dedup rule | `backend/app/config.py::max_reminders_per_day` (50, ge=1), enforced in `backend/app/services/reminder_service.py::send_reminder` | `backend/.env.example` (MAX_REMINDERS_PER_DAY), `backend/tests/test_security.py` (monkeypatches it), `backend/tests/test_review_fixes.py` |
+| Scheduler time / jobs | `backend/app/config.py::scheduler_time` ("09:00" UTC), jobs in `backend/app/services/scheduler.py::start_scheduler` | `backend/.env.example`, `backend/tests/test_scheduler.py` |
+| Rate-limited routes / limits | `backend/app/main.py::rate_limit_bucket`; `backend/app/config.py::auth_rate_limit` (10), `backend/app/config.py::auth_rate_window` (900 s) | `render.yaml` (30 on Render), `backend/tests/test_security.py` |
 | CSP / security headers | `backend/app/main.py::SecurityAndRateLimitMiddleware` | `frontend/index.html` (inline script/style rely on `'unsafe-inline'`) |
 | Token lifetime / claims | `backend/app/auth.py::create_user_token`, `backend/app/config.py::access_token_minutes` | `backend/app/deps.py::get_current_user` |
 | Demo seed data | `backend/app/services/demo_service.py` (`_CLIENTS`, `_INVOICES`, `_REMINDERS`) | `backend/tests/test_demo.py` |
-| Logo upload rules (types, 2 MB) | `backend/app/routers/profile.py::upload_logo` | `backend/tests/test_security.py` |
+| Logo upload rules (types, 2 MB) | inline in `backend/app/routers/profile.py::upload_logo` (`2 * 1024 * 1024`, `allowed_extensions` png/jpg/jpeg/gif/webp) | `backend/tests/test_security.py` |
 | Dashboard KPI cards | `frontend/index.html::updateDashboard` | `backend/app/routers/dashboard.py::get_summary` |
 | Status pill colours | `frontend/index.html::STATUS_PILL` | CSS `.p-*` classes in the `<style>` block (no red, per `AGENTS.md`) |
 | Countries / currencies list | `frontend/index.html::COUNTRIES`, `frontend/index.html::CURRENCY_SYMBOLS` | `backend/app/schemas.py::InvoiceCreate` (3-letter pattern) |
 
 ## F1 App shell, config, DB init
-does: builds the FastAPI app, mounts routers under `/api/...`, `GET /health`, serves `frontend/` as static at `/`. Startup refuses a weak `SECRET_KEY` when `DEBUG=false`, creates `LOGOS_DIR/`, runs `init_db`, seeds demo, starts scheduler.
+does: builds the FastAPI app, mounts routers under `/api/...`, `GET /health`, serves `frontend/` as static at `/`. Startup refuses a weak `SECRET_KEY` when `DEBUG=false`, creates `LOGOS_DIR/`, runs `init_db`, seeds demo (if `demo_enabled`), starts scheduler (if `scheduler_enabled`).
 entry: `backend/app/main.py::lifespan`, `backend/app/main.py::app`
-consts: `backend/app/config.py::Settings` (all env settings; module singleton `settings`), `backend/app/main.py::FRONTEND_DIR`
+consts: `backend/app/main.py::FRONTEND_DIR`; `backend/app/config.py::Settings` (module singleton `settings`; env name = field upper-cased). field = default -> readers:
+- `secret_key` dev placeholder (refused when DEBUG=false; Render generates) -> `backend/app/auth.py`, `backend/app/main.py`; `database_url` sqlite:///./data/app.db -> `backend/app/db.py`
+- `debug` True (Render "false") -> `backend/app/main.py`; `cors_origins` localhost/127.0.0.1 on :8000/:5500 + `null` -> `backend/app/main.py`
+- `auth_rate_limit` 10 (Render 30), `auth_rate_window` 900, `trusted_proxy_hops` 0 (ge=0; Render 1) -> `backend/app/main.py` (F3)
+- `access_token_minutes` 120 -> `backend/app/auth.py`; `logos_dir` backend/data/logos -> `backend/app/main.py`, `backend/app/routers/profile.py`, `backend/app/repositories/users.py`, `backend/app/services/demo_service.py`
+- `scheduler_enabled` True -> `backend/app/main.py::lifespan`; `scheduler_time` "09:00" -> `backend/app/services/scheduler.py`
+- `demo_enabled` True -> `backend/app/main.py`, `backend/app/routers/auth.py`, `backend/app/services/scheduler.py`
+- `max_reminders_per_day` 50 (ge=1), `allow_outbound_email` False, `smtp_host` "", `smtp_port` 587, `smtp_user`/`smtp_pass`/`smtp_from` "", `smtp_use_tls` True -> `backend/app/services/reminder_service.py`
 files: `backend/app/main.py`, `backend/app/config.py`, `backend/app/db.py` (`engine`, `SessionLocal`, `get_db`, `utcnow`, `init_db`), `backend/app/models.py` (`User`, `Client`, `Invoice`, `Reminder`), `backend/app/schemas.py` (Pydantic in/out models)
 tests: `backend/tests/conftest.py` (in-memory DB, scheduler and demo off, temp `LOGOS_DIR`)
 gotchas: no Alembic; schema changes = `create_all` + guarded `ALTER TABLE` list in `init_db` (errors swallowed). `utcnow` is naive UTC on purpose (SQLite). SQLite FK pragma is set per connection in `backend/app/db.py`. `DEBUG` defaults to true: hides `/docs` and drops `null`/`*` CORS origins only when false. Global 500 handler hides exception text.
@@ -58,7 +66,7 @@ gotchas: no Alembic; schema changes = `create_all` + guarded `ALTER TABLE` list 
 ## F2 Auth and tokens
 does: register, login, `GET /api/auth/me`; bcrypt hashes; HS256 JWT with `sub` (user id) + `uat` (account creation stamp) so a reused id never accepts an old token.
 entry: `backend/app/routers/auth.py::register`, `backend/app/routers/auth.py::login`, `backend/app/deps.py::get_current_user`
-consts: `backend/app/auth.py::ALGORITHM`, `backend/app/config.py::access_token_minutes` (120)
+consts: `backend/app/auth.py::ALGORITHM` ("HS256"), `backend/app/config.py::access_token_minutes` (120)
 files: `backend/app/auth.py` (`hash_password`, `verify_password`, `user_stamp`, `create_user_token`, `verify_token`), `backend/app/services/auth_service.py` (`register_user`, `login_user`), `backend/app/repositories/users.py`, `backend/app/deps.py`
 flow: POST login -> `login_user` -> `create_user_token` -> frontend stores token -> every route `Depends(get_current_user)` -> `verify_token` + `user_stamp` match
 tests: `backend/tests/test_auth.py`, `backend/tests/test_security.py`
@@ -91,16 +99,18 @@ gotchas: new invoices always start `draft`. Duplicate number per user -> 409 (`_
 ## F6 Reminders
 does: sends one reminder per invoice per channel (`email` or `whatsapp`), logs it as sent/failed/skipped; `run-due` marks every past-due unpaid invoice overdue and emails each.
 entry: `backend/app/services/reminder_service.py::send_reminder`, `backend/app/services/reminder_service.py::trigger_overdue_reminders`
-consts: `backend/app/config.py::max_reminders_per_day` (50, sent+failed per user per UTC day), `backend/app/config.py::allow_outbound_email` (false), `_iter_overdue_invoices` page_size 500
+consts: `backend/app/config.py::max_reminders_per_day` (50, sent+failed per user per UTC day), `backend/app/config.py::allow_outbound_email` (false), `backend/app/services/reminder_service.py::_iter_overdue_invoices` page_size 500
 files: `backend/app/services/reminder_service.py` (`Sender`, `LogSender`, `DemoSender`, `SmtpSender`, `WhatsAppSender`, `get_sender`, `ReminderLimitError`), `backend/app/routers/reminders.py`, `backend/app/repositories/reminders.py`
-flow: POST `/api/invoices/{id}/reminders` -> `send_reminder` (refuse paid/cancelled -> same-day dedup -> cap -> pick sender -> `send`) -> draft becomes `sent` on success -> `create_reminder`
+flow: POST `/api/invoices/{id}/reminders` -> `send_reminder`: inline ("paid","cancelled") -> ValueError; dedup query (same invoice + same channel + status "sent" + `sent_at` >= `utcnow()` at hour 0) -> `skipped` row, error "Duplicate today"; cap (count "sent"/"failed" since UTC midnight >= cap, non-demo) -> `ReminderLimitError`; `DemoSender` (demo email) else `get_sender` -> `send`; only a `draft` moves to `sent` on success (overdue stays overdue) -> `create_reminder`
+flow (run-due/daily): `trigger_overdue_reminders` -> `_iter_overdue_invoices` (pages of 500) -> `update_invoice_status(..., "overdue")` if not already -> `send_reminder(..., "email")`; `ReminderLimitError` breaks the loop (`limited: true`), other errors roll back and continue
 tests: `backend/tests/test_reminders.py`, `backend/tests/test_review_fixes.py`, `backend/tests/test_security.py`
-gotchas: real SMTP only when `SMTP_HOST` set AND `ALLOW_OUTBOUND_EMAIL=true`; otherwise `LogSender` records "sent" with an explanatory `error` text. WhatsApp never sends: it returns a wa.me `link` the frontend opens. Dedup creates a `skipped` row (skips do not count to the cap). Demo user: email always `DemoSender`, cap not applied. Router maps ValueError to 409 by matching "paid"/"cancelled" in the message text.
+gotchas: real SMTP only when `SMTP_HOST` set AND `ALLOW_OUTBOUND_EMAIL=true`; otherwise `LogSender` records "sent" with an explanatory `error` text. WhatsApp never sends: it returns a wa.me `link` the frontend opens. Skipped rows do not count to the cap; a different channel (whatsapp vs email) is not a duplicate; failed attempts don't block a retry. Demo user: email always `DemoSender`, cap not applied. Router maps ValueError to 409 by matching "paid"/"cancelled" in the message text.
 
 ## F7 Daily scheduler
-does: APScheduler background cron: overdue reminders for every non-demo user at `SCHEDULER_TIME` (UTC); demo reset at minute 0 every hour.
+does: APScheduler background cron: overdue reminders for every non-demo user at `SCHEDULER_TIME` (UTC); demo reset at minute 0 every hour (inline in `start_scheduler`, only if `demo_enabled`).
 entry: `backend/app/services/scheduler.py::start_scheduler`
-consts: `backend/app/config.py::scheduler_time` ("09:00"), `backend/app/config.py::scheduler_enabled`
+consts: `backend/app/config.py::scheduler_time` ("09:00", parsed by `_parse_time`), `backend/app/config.py::scheduler_enabled` (True)
+flow: `backend/app/main.py::lifespan` (if `scheduler_enabled`) -> `start_scheduler` -> cron `_run_daily_reminders` (skips `is_demo`) -> `backend/app/services/reminder_service.py::trigger_overdue_reminders` per user (F6); `backend/app/services/demo_service.py::reset_demo_job` hourly
 files: `backend/app/services/scheduler.py` (`_run_daily_reminders`, `_parse_time`, `stop_scheduler`)
 tests: `backend/tests/test_scheduler.py`, `backend/tests/test_security.py::test_demo_reset_job_is_scheduled_hourly`
 gotchas: runs inside the web process; on Render free the app sleeps, so jobs can be missed. One user's failure is logged and the loop continues.
@@ -108,7 +118,7 @@ gotchas: runs inside the web process; on Render free the app sleeps, so jobs can
 ## F8 Dashboard stats
 does: `GET /api/dashboard/summary` (used by the UI): counts by status, outstanding by currency (cents), overdue count, reminders sent in 30 days. `GET /api/dashboard/` returns a richer payload (totals, 7-day counts, recent 5 invoices, top 5 clients) that the frontend does not call.
 entry: `backend/app/routers/dashboard.py::get_summary`, `backend/app/routers/dashboard.py::get_dashboard`
-consts: `backend/app/routers/dashboard.py::UNPAID_STATUSES`, `backend/app/routers/dashboard.py::CLOSED_STATUSES`
+consts: `backend/app/routers/dashboard.py::UNPAID_STATUSES` (sent, draft, overdue), `backend/app/routers/dashboard.py::CLOSED_STATUSES` (paid, cancelled); same unpaid tuple hardcoded in `get_invoices_by_user` and `mark_overdue_if_needed`
 tests: `backend/tests/test_dashboard.py`
 gotchas: all aggregation in SQL. `get_summary` money is cents; `get_dashboard` money is units (`/ 100.0`).
 
@@ -129,7 +139,7 @@ gotchas: wrong password is 403, not 401 (frontend treats 401 as session expiry).
 ## F11 Live demo mode
 does: one shared account (`DEMO_EMAIL`, random password) entered via `POST /api/auth/demo`; seeded with 6 clients, 15 invoices, 9 reminders and a logo; reset hourly or via `POST /api/auth/demo/reset`.
 entry: `backend/app/services/demo_service.py::reset_demo_data`, `backend/app/routers/auth.py::demo_login`
-consts: `backend/app/services/demo_service.py::DEMO_EMAIL`, `backend/app/services/demo_service.py::DEMO_BUSINESS_NAME`, `backend/app/config.py::demo_enabled`
+consts: `backend/app/services/demo_service.py::DEMO_EMAIL` (demo@example.com), `backend/app/services/demo_service.py::DEMO_BUSINESS_NAME` ("Northwind Studio"), `backend/app/config.py::demo_enabled` (True)
 files: `backend/app/services/demo_service.py` (`_wipe`, `_seed_logo`, `ensure_demo_user`, `reset_demo_job`), `backend/app/demo_assets/northwind-logo.png`, `backend/scripts/make_demo_logo.py` (stdlib PNG generator for that logo)
 flow: startup `ensure_demo_user` -> seed if missing; frontend "Try the live demo" -> `/api/auth/demo` -> token; hourly `reset_demo_job` -> `reset_demo_data`
 tests: `backend/tests/test_demo.py`, `backend/tests/test_security.py`
@@ -138,7 +148,7 @@ gotchas: seed dates are relative to today, so overdue/sent mix stays stable. If 
 ## F12 Frontend SPA
 does: single page with auth card (login/register/demo), tabs Dashboard, Clients, Invoices, Reminders, Settings; modals for client, invoice and printable invoice view; dark/light theme; country/currency picker; API health badge; demo banner with reset countdown.
 entry: `frontend/index.html::init`, `frontend/index.html::switchTab`
-consts: `frontend/index.html::API_BASE_URL` (`/api`, or localhost:8000 when opened as a file), `frontend/index.html::TOKEN_KEY`, `frontend/index.html::THEME_KEY`, `frontend/index.html::COUNTRY_KEY`, `frontend/index.html::STATUS_PILL`, `frontend/index.html::COUNTRIES`, `frontend/index.html::ICONS`
+consts: `frontend/index.html::API_BASE_URL` (`/api`, or localhost:8000 when opened as a file), `frontend/index.html::TOKEN_KEY`, `frontend/index.html::THEME_KEY`, `frontend/index.html::COUNTRY_KEY`, `frontend/index.html::STATUS_PILL` (paid p-sky, sent p-indigo, overdue p-violet, draft p-slate, cancelled p-muted, failed p-violet, skipped p-slate), `frontend/index.html::STATUS_ORDER` (draft, sent, overdue, paid, cancelled), `frontend/index.html::COUNTRIES`, `frontend/index.html::ICONS`
 files: `frontend/index.html` (head theme script; `<style>` block; markup with tab `div`s `dashboard`, `clients`, `invoices`, `reminders`, `settings`; app `<script>` at the end)
 flow: `init` -> `restoreSession` (`/auth/me`, retries up to 8 times every 4 s for a sleeping server) -> `onLoggedIn` -> `switchTab` -> `loadDashboard` / `loadClients` / `loadInvoices` / `loadReminders` / `loadProfile` -> `apiRequest` / `fetchAll` (pages of 100)
 tests: none for JS; CI only `node --check`s each inline `<script>` (see F14)
