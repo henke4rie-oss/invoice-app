@@ -1,0 +1,165 @@
+# FEATURE_MAP: invoice-app
+<!-- For AI agents. Read this before searching. Paths are repo-relative; `file::name` = symbol in file. -->
+<!-- Keep it true: when a feature changes, update its block in the same commit, then run `python scripts/check_feature_map.py`. -->
+<!-- map-ignore: backend/tests/ -->
+<!-- Block keys: does, entry, consts (tunable values), files, flow, tests, status, gotchas. map-ignore only skips coverage; every path here, tests included, is still checked. -->
+
+**What:** invoice + late-payment reminder SaaS: per-user clients and invoices, email/WhatsApp reminders (manual and daily job), dashboard, business logo, shared hourly-reset live demo.
+**Stack:** Python 3.14, FastAPI, SQLAlchemy 2 on SQLite, Pydantic v2, python-jose JWT, bcrypt, APScheduler. Frontend: one `frontend/index.html` (inline CSS + vanilla JS, no build step).
+**Run:** `cd backend && python -m uvicorn app.main:app --reload` (serves API on :8000 and the frontend at `/`). **Test:** `cd backend && python -m pytest -q -W error::DeprecationWarning` (as CI).
+**State on disk:** SQLite at `DATABASE_URL` (default `sqlite:///./data/app.db`, relative to the cwd, so run from `backend/`); logos in `LOGOS_DIR/` (default `backend/data/logos`). Both gitignored; wiped on every Render redeploy (free plan, no disk).
+
+## Index
+| ID | Feature | Status | Entry |
+|---|---|---|---|
+| F1 | App shell, config, DB init | done | `backend/app/main.py::lifespan` |
+| F2 | Auth and tokens | done | `backend/app/routers/auth.py`, `backend/app/deps.py::get_current_user` |
+| F3 | Rate limits and security headers | done | `backend/app/main.py::SecurityAndRateLimitMiddleware` |
+| F4 | Clients CRUD | done | `backend/app/routers/clients.py` |
+| F5 | Invoices CRUD and status machine | done | `backend/app/routers/invoices.py` |
+| F6 | Reminders (send, dedup, cap, run-due) | done | `backend/app/services/reminder_service.py::send_reminder` |
+| F7 | Daily scheduler | done | `backend/app/services/scheduler.py::start_scheduler` |
+| F8 | Dashboard stats | done | `backend/app/routers/dashboard.py::get_summary` |
+| F9 | Business profile and logo | done | `backend/app/routers/profile.py::upload_logo` |
+| F10 | Account deletion | done | `backend/app/routers/profile.py::delete_account` |
+| F11 | Live demo mode | done | `backend/app/services/demo_service.py::reset_demo_data` |
+| F12 | Frontend SPA | done | `frontend/index.html::init` |
+| F13 | API routes (frontend <-> backend) | done | `backend/app/main.py` (`include_router` prefixes) |
+| F14 | Deploy and CI | done | `Dockerfile`, `render.yaml`, `.github/workflows/ci.yml` |
+
+## Where to change X
+| To change | Edit | Also touch |
+|---|---|---|
+| New env setting / default | `backend/app/config.py::Settings` | `backend/.env.example`, `README.md` config table |
+| New DB column | `backend/app/models.py` | guarded ALTER list in `backend/app/db.py::init_db`, `backend/app/schemas.py` |
+| Allowed invoice status moves | `backend/app/repositories/invoices.py::ALLOWED_TRANSITIONS` | `backend/app/models.py::Invoice` CheckConstraint, `backend/tests/test_invoices.py` |
+| Which statuses count as unpaid/overdue | `backend/app/routers/dashboard.py::UNPAID_STATUSES`, `backend/app/routers/dashboard.py::CLOSED_STATUSES` | `backend/app/repositories/invoices.py::get_invoices_by_user` (hardcoded tuple), `backend/app/services/invoice_service.py::mark_overdue_if_needed` |
+| Reminder email / WhatsApp text | `backend/app/services/reminder_service.py::SmtpSender`, `backend/app/services/reminder_service.py::WhatsAppSender` | `backend/tests/test_reminders.py` |
+| Which sender is used (log vs SMTP) | `backend/app/services/reminder_service.py::get_sender` | `backend/tests/test_security.py` |
+| Daily reminder cap / dedup rule | `backend/app/services/reminder_service.py::send_reminder` (cap = `backend/app/config.py::max_reminders_per_day`) | `backend/tests/test_security.py`, `backend/tests/test_review_fixes.py` |
+| Scheduler time / jobs | `backend/app/services/scheduler.py::start_scheduler` (`SCHEDULER_TIME`) | `backend/tests/test_scheduler.py` |
+| Rate-limited routes / limits | `backend/app/main.py::rate_limit_bucket` (`AUTH_RATE_LIMIT`, `AUTH_RATE_WINDOW`) | `render.yaml` (30 on Render), `backend/tests/test_security.py` |
+| CSP / security headers | `backend/app/main.py::SecurityAndRateLimitMiddleware` | `frontend/index.html` (inline script/style rely on `'unsafe-inline'`) |
+| Token lifetime / claims | `backend/app/auth.py::create_user_token`, `backend/app/config.py::access_token_minutes` | `backend/app/deps.py::get_current_user` |
+| Demo seed data | `backend/app/services/demo_service.py` (`_CLIENTS`, `_INVOICES`, `_REMINDERS`) | `backend/tests/test_demo.py` |
+| Logo upload rules (types, 2 MB) | `backend/app/routers/profile.py::upload_logo` | `backend/tests/test_security.py` |
+| Dashboard KPI cards | `frontend/index.html::updateDashboard` | `backend/app/routers/dashboard.py::get_summary` |
+| Status pill colours | `frontend/index.html::STATUS_PILL` | CSS `.p-*` classes in the `<style>` block (no red, per `AGENTS.md`) |
+| Countries / currencies list | `frontend/index.html::COUNTRIES`, `frontend/index.html::CURRENCY_SYMBOLS` | `backend/app/schemas.py::InvoiceCreate` (3-letter pattern) |
+
+## F1 App shell, config, DB init
+does: builds the FastAPI app, mounts routers under `/api/...`, `GET /health`, serves `frontend/` as static at `/`. Startup refuses a weak `SECRET_KEY` when `DEBUG=false`, creates `LOGOS_DIR/`, runs `init_db`, seeds demo, starts scheduler.
+entry: `backend/app/main.py::lifespan`, `backend/app/main.py::app`
+consts: `backend/app/config.py::Settings` (all env settings; module singleton `settings`), `backend/app/main.py::FRONTEND_DIR`
+files: `backend/app/main.py`, `backend/app/config.py`, `backend/app/db.py` (`engine`, `SessionLocal`, `get_db`, `utcnow`, `init_db`), `backend/app/models.py` (`User`, `Client`, `Invoice`, `Reminder`), `backend/app/schemas.py` (Pydantic in/out models)
+tests: `backend/tests/conftest.py` (in-memory DB, scheduler and demo off, temp `LOGOS_DIR`)
+gotchas: no Alembic; schema changes = `create_all` + guarded `ALTER TABLE` list in `init_db` (errors swallowed). `utcnow` is naive UTC on purpose (SQLite). SQLite FK pragma is set per connection in `backend/app/db.py`. `DEBUG` defaults to true: hides `/docs` and drops `null`/`*` CORS origins only when false. Global 500 handler hides exception text.
+
+## F2 Auth and tokens
+does: register, login, `GET /api/auth/me`; bcrypt hashes; HS256 JWT with `sub` (user id) + `uat` (account creation stamp) so a reused id never accepts an old token.
+entry: `backend/app/routers/auth.py::register`, `backend/app/routers/auth.py::login`, `backend/app/deps.py::get_current_user`
+consts: `backend/app/auth.py::ALGORITHM`, `backend/app/config.py::access_token_minutes` (120)
+files: `backend/app/auth.py` (`hash_password`, `verify_password`, `user_stamp`, `create_user_token`, `verify_token`), `backend/app/services/auth_service.py` (`register_user`, `login_user`), `backend/app/repositories/users.py`, `backend/app/deps.py`
+flow: POST login -> `login_user` -> `create_user_token` -> frontend stores token -> every route `Depends(get_current_user)` -> `verify_token` + `user_stamp` match
+tests: `backend/tests/test_auth.py`, `backend/tests/test_security.py`
+gotchas: login reuses `UserCreate`, so login passwords also need 8-72 chars. Passwords over 72 UTF-8 bytes are rejected in `backend/app/schemas.py::_check_bcrypt_length`. Register fails with a generic "Registration failed" for taken emails and the reserved `DEMO_EMAIL`. `User` uses `sqlite_autoincrement` so ids are not reused. `verify_password` takes (hash, plain) in that order.
+
+## F3 Rate limits and security headers
+does: in-memory per-IP sliding window for login/register (`auth`), `POST /api/auth/demo/reset` (`demo-reset`) and `DELETE /api/profile` (`delete-account`), each its own bucket; 429 with Retry-After. Adds nosniff, DENY framing, CSP, Permissions-Policy, HSTS.
+entry: `backend/app/main.py::SecurityAndRateLimitMiddleware`
+consts: `backend/app/config.py::auth_rate_limit` (10), `backend/app/config.py::auth_rate_window` (900 s), `backend/app/config.py::trusted_proxy_hops` (0; 1 on Render)
+files: `backend/app/main.py` (`get_client_ip`, `rate_limit_bucket`, `rate_limit_data`)
+tests: `backend/tests/test_security.py`
+gotchas: limits are OFF when `DEBUG=true`. Client IP = Nth-from-right X-Forwarded-For entry; uvicorn runs with `--no-proxy-headers` (see `Dockerfile`) so it must not be switched on. State is per process (lost on restart, not shared across workers). HSTS is always sent outside debug, even over plain http.
+
+## F4 Clients CRUD
+does: create/list/get/update/delete clients scoped to the current user (name, phone, email, company, notes).
+entry: `backend/app/routers/clients.py::create_client`, `backend/app/routers/clients.py::update_client`
+files: `backend/app/routers/clients.py`, `backend/app/repositories/clients.py` (`get_client_by_id` always filters by user_id)
+tests: `backend/tests/test_clients.py`
+gotchas: delete is refused (409) while the client has any invoice (`backend/app/repositories/clients.py::delete_client`; FK is RESTRICT). Update ignores `None` fields, so a field cannot be cleared to null. Lists cap at 100 per call (`limit` le=100).
+
+## F5 Invoices CRUD and status machine
+does: per-user invoices (`amount_cents` int, 3-letter `currency`, issue/due dates, status draft/sent/paid/overdue/cancelled); list filters `status`, `client_id`, `overdue`; PATCH status and PUT both go through the transition check.
+entry: `backend/app/routers/invoices.py::create_invoice`, `backend/app/routers/invoices.py::update_invoice_status`
+consts: `backend/app/repositories/invoices.py::ALLOWED_TRANSITIONS` (paid/cancelled are final)
+files: `backend/app/routers/invoices.py` (`_require_owned_client`), `backend/app/services/invoice_service.py` (`get_invoice_detail`, `list_invoices` with batched client names, `update_invoice`, `transition_invoice_status`, `mark_overdue_if_needed`), `backend/app/repositories/invoices.py` (`check_transition`, `update_invoice_status`)
+flow: router -> `backend/app/services/invoice_service.py` -> `backend/app/repositories/invoices.py` -> response `InvoiceOut` with `client_name` joined
+tests: `backend/tests/test_invoices.py`, `backend/tests/test_review_fixes.py`
+gotchas: new invoices always start `draft`. Duplicate number per user -> 409 (`_user_number_uc`). Another user's client -> 404, not 403. `GET /api/invoices/{id}/mark-overdue` changes state on a GET. Status filter is an unvalidated string. Max amount 1e9 cents (`backend/app/schemas.py::InvoiceCreate`).
+
+## F6 Reminders
+does: sends one reminder per invoice per channel (`email` or `whatsapp`), logs it as sent/failed/skipped; `run-due` marks every past-due unpaid invoice overdue and emails each.
+entry: `backend/app/services/reminder_service.py::send_reminder`, `backend/app/services/reminder_service.py::trigger_overdue_reminders`
+consts: `backend/app/config.py::max_reminders_per_day` (50, sent+failed per user per UTC day), `backend/app/config.py::allow_outbound_email` (false), `_iter_overdue_invoices` page_size 500
+files: `backend/app/services/reminder_service.py` (`Sender`, `LogSender`, `DemoSender`, `SmtpSender`, `WhatsAppSender`, `get_sender`, `ReminderLimitError`), `backend/app/routers/reminders.py`, `backend/app/repositories/reminders.py`
+flow: POST `/api/invoices/{id}/reminders` -> `send_reminder` (refuse paid/cancelled -> same-day dedup -> cap -> pick sender -> `send`) -> draft becomes `sent` on success -> `create_reminder`
+tests: `backend/tests/test_reminders.py`, `backend/tests/test_review_fixes.py`, `backend/tests/test_security.py`
+gotchas: real SMTP only when `SMTP_HOST` set AND `ALLOW_OUTBOUND_EMAIL=true`; otherwise `LogSender` records "sent" with an explanatory `error` text. WhatsApp never sends: it returns a wa.me `link` the frontend opens. Dedup creates a `skipped` row (skips do not count to the cap). Demo user: email always `DemoSender`, cap not applied. Router maps ValueError to 409 by matching "paid"/"cancelled" in the message text.
+
+## F7 Daily scheduler
+does: APScheduler background cron: overdue reminders for every non-demo user at `SCHEDULER_TIME` (UTC); demo reset at minute 0 every hour.
+entry: `backend/app/services/scheduler.py::start_scheduler`
+consts: `backend/app/config.py::scheduler_time` ("09:00"), `backend/app/config.py::scheduler_enabled`
+files: `backend/app/services/scheduler.py` (`_run_daily_reminders`, `_parse_time`, `stop_scheduler`)
+tests: `backend/tests/test_scheduler.py`, `backend/tests/test_security.py::test_demo_reset_job_is_scheduled_hourly`
+gotchas: runs inside the web process; on Render free the app sleeps, so jobs can be missed. One user's failure is logged and the loop continues.
+
+## F8 Dashboard stats
+does: `GET /api/dashboard/summary` (used by the UI): counts by status, outstanding by currency (cents), overdue count, reminders sent in 30 days. `GET /api/dashboard/` returns a richer payload (totals, 7-day counts, recent 5 invoices, top 5 clients) that the frontend does not call.
+entry: `backend/app/routers/dashboard.py::get_summary`, `backend/app/routers/dashboard.py::get_dashboard`
+consts: `backend/app/routers/dashboard.py::UNPAID_STATUSES`, `backend/app/routers/dashboard.py::CLOSED_STATUSES`
+tests: `backend/tests/test_dashboard.py`
+gotchas: all aggregation in SQL. `get_summary` money is cents; `get_dashboard` money is units (`/ 100.0`).
+
+## F9 Business profile and logo
+does: get/update `business_name`; upload one logo per user (png/jpg/gif/webp, magic bytes checked, 2 MB max) saved as `LOGOS_DIR/{user_id}.{ext}`; `GET /api/profile/logo` serves it with auth.
+entry: `backend/app/routers/profile.py::upload_logo`, `backend/app/routers/profile.py::get_logo`, `backend/app/routers/profile.py::update_business_profile`
+files: `backend/app/routers/profile.py`, `backend/app/repositories/users.py` (`update_business_name`, `set_logo_path`, `get_user_profile`)
+tests: `backend/tests/test_security.py`
+gotchas: the 2 MB limit and allowed extensions are inline literals, not constants. DB stores `logos/{file}`; only the filename part is joined onto `LOGOS_DIR/`. Logo needs the bearer token, so the frontend fetches it as a blob, not via `<img src>`.
+
+## F10 Account deletion
+does: `DELETE /api/profile` with the current password removes reminders, invoices, clients, the user and the logo file.
+entry: `backend/app/routers/profile.py::delete_account`
+files: `backend/app/repositories/users.py::delete_user_and_data`, `backend/app/schemas.py::AccountDelete`
+tests: `backend/tests/test_security.py`
+gotchas: wrong password is 403, not 401 (frontend treats 401 as session expiry). Demo account -> 403. Bulk deletes in FK order, logo unlinked only after commit. Rate-limited (F3).
+
+## F11 Live demo mode
+does: one shared account (`DEMO_EMAIL`, random password) entered via `POST /api/auth/demo`; seeded with 6 clients, 15 invoices, 9 reminders and a logo; reset hourly or via `POST /api/auth/demo/reset`.
+entry: `backend/app/services/demo_service.py::reset_demo_data`, `backend/app/routers/auth.py::demo_login`
+consts: `backend/app/services/demo_service.py::DEMO_EMAIL`, `backend/app/services/demo_service.py::DEMO_BUSINESS_NAME`, `backend/app/config.py::demo_enabled`
+files: `backend/app/services/demo_service.py` (`_wipe`, `_seed_logo`, `ensure_demo_user`, `reset_demo_job`), `backend/app/demo_assets/northwind-logo.png`, `backend/scripts/make_demo_logo.py` (stdlib PNG generator for that logo)
+flow: startup `ensure_demo_user` -> seed if missing; frontend "Try the live demo" -> `/api/auth/demo` -> token; hourly `reset_demo_job` -> `reset_demo_data`
+tests: `backend/tests/test_demo.py`, `backend/tests/test_security.py`
+gotchas: seed dates are relative to today, so overdue/sent mix stays stable. If a real account owns `DEMO_EMAIL`, demo raises and the route returns 503. Demo never sends email, skips the daily cap and is skipped by the daily job. Cannot be deleted.
+
+## F12 Frontend SPA
+does: single page with auth card (login/register/demo), tabs Dashboard, Clients, Invoices, Reminders, Settings; modals for client, invoice and printable invoice view; dark/light theme; country/currency picker; API health badge; demo banner with reset countdown.
+entry: `frontend/index.html::init`, `frontend/index.html::switchTab`
+consts: `frontend/index.html::API_BASE_URL` (`/api`, or localhost:8000 when opened as a file), `frontend/index.html::TOKEN_KEY`, `frontend/index.html::THEME_KEY`, `frontend/index.html::COUNTRY_KEY`, `frontend/index.html::STATUS_PILL`, `frontend/index.html::COUNTRIES`, `frontend/index.html::ICONS`
+files: `frontend/index.html` (head theme script; `<style>` block; markup with tab `div`s `dashboard`, `clients`, `invoices`, `reminders`, `settings`; app `<script>` at the end)
+flow: `init` -> `restoreSession` (`/auth/me`, retries up to 8 times every 4 s for a sleeping server) -> `onLoggedIn` -> `switchTab` -> `loadDashboard` / `loadClients` / `loadInvoices` / `loadReminders` / `loadProfile` -> `apiRequest` / `fetchAll` (pages of 100)
+tests: none for JS; CI only `node --check`s each inline `<script>` (see F14)
+gotchas: `apiRequest` signs out on any 401 except `AUTH_PATHS`. Row buttons call `window.*` globals (`editClient`, `deleteClient`, `markInvoicePaid`, `sendReminder`, `deleteInvoice`, `viewInvoice`) from inline `onclick`. WhatsApp: `sendReminder` opens a blank tab before the request to dodge popup blockers. Dashboard "Outstanding" shows only the selected country's currency (`defaultCurrency`). Health ping every 15 s (`startHealthPing`). Client form has no company field. Always escape user text with `escapeHtml` when building `innerHTML`.
+
+## F13 API routes (frontend <-> backend)
+does: every route below needs `Authorization: Bearer` except register, login, demo and `/health`. Router prefixes are set in `backend/app/main.py`.
+flow:
+- auth `backend/app/routers/auth.py`: POST `/api/auth/register`, POST `/api/auth/login`, POST `/api/auth/demo`, POST `/api/auth/demo/reset`, GET `/api/auth/me`
+- clients `backend/app/routers/clients.py`: POST/GET `/api/clients`, GET/PUT/DELETE `/api/clients/{id}`
+- invoices `backend/app/routers/invoices.py`: POST/GET `/api/invoices`, GET/PUT/DELETE `/api/invoices/{id}`, PATCH `/api/invoices/{id}/status` (`{"status": ...}`), GET `/api/invoices/{id}/mark-overdue`
+- reminders `backend/app/routers/reminders.py` (prefix `/api`): GET `/api/reminders`, POST `/api/reminders/run-due`, POST/GET `/api/invoices/{id}/reminders`, GET `/api/invoices/{id}/reminders/{rid}`
+- dashboard `backend/app/routers/dashboard.py`: `GET /api/dashboard/`, GET `/api/dashboard/summary`
+- profile `backend/app/routers/profile.py`: GET/PUT/DELETE `/api/profile`, POST/GET `/api/profile/logo`
+gotchas: frontend never calls `GET /api/dashboard/` or `mark-overdue`. Logo upload is multipart via raw `fetch` in `frontend/index.html::uploadLogo`, not `apiRequest`. Error bodies are `{"detail": ...}`; `apiRequest` flattens 422 lists.
+
+## F14 Deploy and CI
+does: Docker image (python:3.14-slim, non-root, `DEBUG=false`, healthcheck on `/health`); Render free blueprint; GitHub Actions runs pytest with deprecation warnings as errors and syntax-checks the frontend scripts.
+entry: `Dockerfile`, `render.yaml`, `.github/workflows/ci.yml`
+files: `Dockerfile`, `.dockerignore`, `render.yaml` (`TRUSTED_PROXY_HOPS=1`, `AUTH_RATE_LIMIT=30`, generated `SECRET_KEY`), `backend/requirements.txt` (pinned)
+gotchas: CI asserts at least 2 inline `<script>` blocks in `frontend/index.html`. Container cwd is `/app/backend`, matching the relative DB path. Render restarts wipe real accounts.
+
+## Repo files that are not code
+`README.md` (setup, config table, Render notes), `AGENTS.md` (stack, perf, UI palette and scope rules), `CLAUDE.md` (imports `AGENTS.md`), `backend/.env.example`, `backend/tests/TESTS_SUMMARY.md`, `docs/screenshot.png`, `.gitignore`, `scripts/check_feature_map.py` (this map's checker).
