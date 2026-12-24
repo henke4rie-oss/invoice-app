@@ -6,7 +6,7 @@
 
 **What:** invoice + late-payment reminder SaaS: per-user clients and invoices, email/WhatsApp reminders (manual and daily job), dashboard, business logo, shared hourly-reset live demo.
 **Stack:** Python 3.14, FastAPI, SQLAlchemy 2 on SQLite, Pydantic v2, python-jose JWT, bcrypt, APScheduler. Frontend: one `frontend/index.html` (inline CSS + vanilla JS, no build step).
-**Run:** `cd backend && python -m uvicorn app.main:app --reload` (serves API on :8000 and the frontend at `/`). **Test:** `cd backend && python -m pytest -q -W error::DeprecationWarning` (as CI).
+**Run:** `cd backend && python -m uvicorn app.main:app --reload` (serves API on :8000 and the frontend at `/`). **Test:** `cd backend && python -m pytest -q -W error::DeprecationWarning` (as CI). **Lint (must pass before every commit, runs in CI):** `bash scripts/check.sh` = ruff + ruff format + strict mypy on `backend/` (install `backend/requirements-dev.txt` first). The frontend JS is not type-checked (it is inline in `frontend/index.html`).
 **State on disk:** SQLite at `DATABASE_URL` (default `sqlite:///./data/app.db`, relative to the cwd, so run from `backend/`); logos in `LOGOS_DIR/` (default `backend/data/logos`). Both gitignored; wiped on every Render redeploy (free plan, no disk).
 
 ## Index
@@ -31,7 +31,8 @@
 | To change | Edit | Also touch |
 |---|---|---|
 | New env setting / default | `backend/app/config.py::Settings` | `backend/.env.example`, `README.md` config table |
-| New DB column | `backend/app/models.py` | guarded ALTER list in `backend/app/db.py::init_db`, `backend/app/schemas.py` |
+| Type/lint rules | `backend/pyproject.toml` (ruff + mypy) | `scripts/check.sh` (the gate; same file in every repo), `.github/workflows/ci.yml`, `backend/requirements-dev.txt` (tool pins) |
+| New DB column | `backend/app/models.py` (typed `Mapped[...]` columns) | guarded ALTER list in `backend/app/db.py::init_db`, `backend/app/schemas.py` |
 | Allowed invoice status moves | `backend/app/repositories/invoices.py::ALLOWED_TRANSITIONS` | `backend/app/models.py::Invoice` CheckConstraint, `backend/tests/test_invoices.py` |
 | Which statuses count as unpaid/overdue | `backend/app/routers/dashboard.py::UNPAID_STATUSES`, `backend/app/routers/dashboard.py::CLOSED_STATUSES` | `backend/app/repositories/invoices.py::get_invoices_by_user` (hardcoded tuple), `backend/app/services/invoice_service.py::mark_overdue_if_needed` |
 | Reminder email / WhatsApp text | `backend/app/services/reminder_service.py::SmtpSender`, `backend/app/services/reminder_service.py::WhatsAppSender` | `backend/tests/test_reminders.py` |
@@ -156,9 +157,9 @@ flow:
 gotchas: frontend never calls `GET /api/dashboard/` or `mark-overdue`. Logo upload is multipart via raw `fetch` in `frontend/index.html::uploadLogo`, not `apiRequest`. Error bodies are `{"detail": ...}`; `apiRequest` flattens 422 lists.
 
 ## F14 Deploy and CI
-does: Docker image (python:3.14-slim, non-root, `DEBUG=false`, healthcheck on `/health`); Render free blueprint; GitHub Actions runs pytest with deprecation warnings as errors and syntax-checks the frontend scripts.
+does: Docker image (python:3.14-slim, non-root, `DEBUG=false`, healthcheck on `/health`); Render free blueprint; GitHub Actions runs `scripts/check.sh` (strict types + lint), pytest with deprecation warnings as errors, and syntax-checks the frontend scripts.
 entry: `Dockerfile`, `render.yaml`, `.github/workflows/ci.yml`
-files: `Dockerfile`, `.dockerignore`, `render.yaml` (`TRUSTED_PROXY_HOPS=1`, `AUTH_RATE_LIMIT=30`, generated `SECRET_KEY`), `backend/requirements.txt` (pinned)
+files: `Dockerfile`, `.dockerignore`, `render.yaml` (`TRUSTED_PROXY_HOPS=1`, `AUTH_RATE_LIMIT=30`, generated `SECRET_KEY`), `backend/requirements.txt` (pinned), `backend/requirements-dev.txt` (adds ruff, mypy, stubs), `backend/pyproject.toml` (ruff + strict mypy config), `scripts/check.sh` (types + lint gate, copied from the playbook), `.pre-commit-config.yaml` (runs the gate)
 gotchas: CI asserts at least 2 inline `<script>` blocks in `frontend/index.html`. Container cwd is `/app/backend`, matching the relative DB path. Render restarts wipe real accounts.
 
 ## Repo files that are not code
