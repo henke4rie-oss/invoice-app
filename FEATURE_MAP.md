@@ -1,8 +1,8 @@
 # FEATURE_MAP: invoice-app
 <!-- For AI agents. Read this before searching. Paths are repo-relative; `file::name` = symbol in file. -->
-<!-- Keep it true: when a feature changes, update its block in the same commit, then run `python scripts/check_feature_map.py`. -->
+<!-- Update a block in the same commit as its feature, then run `python scripts/check_feature_map.py`. -->
 <!-- map-ignore: backend/tests/ -->
-<!-- Block keys: does, entry, consts (tunable values), files, flow, tests, status, gotchas. map-ignore only skips coverage; every path here, tests included, is still checked. -->
+<!-- Keys: does, entry, consts (values), files, flow, tests, gotchas. map-ignore skips coverage only; every path here is still checked. -->
 
 **What:** invoice + late-payment reminder SaaS: per-user clients and invoices, email/WhatsApp reminders (manual and daily job), dashboard, business logo, shared hourly-reset live demo.
 **Stack:** Python 3.14, FastAPI, SQLAlchemy 2 on SQLite, Pydantic v2, python-jose JWT, bcrypt, APScheduler. Frontend: one `frontend/index.html` (inline CSS + vanilla JS, no build step).
@@ -41,9 +41,9 @@
 | Scheduler time / jobs | `backend/app/config.py::scheduler_time` ("09:00" UTC), jobs in `backend/app/services/scheduler.py::start_scheduler` | `backend/.env.example`, `backend/tests/test_scheduler.py` |
 | Rate-limited routes / limits | `backend/app/main.py::rate_limit_bucket`; `backend/app/config.py::auth_rate_limit` (10), `backend/app/config.py::auth_rate_window` (900 s) | `render.yaml` (30 on Render), `backend/tests/test_security.py` |
 | CSP / security headers | `backend/app/main.py::SecurityAndRateLimitMiddleware` | `frontend/index.html` (inline script/style rely on `'unsafe-inline'`) |
-| Token lifetime / claims | `backend/app/auth.py::create_user_token`, `backend/app/config.py::access_token_minutes` | `backend/app/deps.py::get_current_user` |
+| Token lifetime / claims | `backend/app/config.py::Settings.access_token_minutes` (120, int, min; env ACCESS_TOKEN_MINUTES); reader: `backend/app/auth.py::create_access_token` (when no `expires_delta`); claims (`sub`, `uat`) in `backend/app/auth.py::create_user_token`, which calls it | copies: `backend/.env.example`, `README.md` config table (120; `render.yaml` does not override); checked in `backend/app/deps.py::get_current_user`; tests: `backend/tests/test_security.py::test_default_token_lifetime_is_two_hours` (== 120), `backend/tests/test_security.py::test_token_lifetime_is_configurable` (monkeypatches 5) |
 | Demo seed data | `backend/app/services/demo_service.py` (`_CLIENTS`, `_INVOICES`, `_REMINDERS`) | `backend/tests/test_demo.py` |
-| Logo upload rules (types, 2 MB) | inline in `backend/app/routers/profile.py::upload_logo` (`2 * 1024 * 1024`, `allowed_extensions` png/jpg/jpeg/gif/webp) | `backend/tests/test_security.py` |
+| Logo upload rules (types, 2 MB) | inline in `backend/app/routers/profile.py::upload_logo`: `2 * 1024 * 1024` (int, bytes; no Settings field), `allowed_extensions` png/jpg/jpeg/gif/webp + magic-byte checks per type | copies: error text "File size must be <= 2MB" (same function), `frontend/index.html` label "PNG, JPG, GIF or WebP, up to 2 MB" (`#biz-logo-file`); tests: none pin 2 MB (`backend/tests/test_security.py` covers logo delete) |
 | Dashboard KPI cards | `frontend/index.html::updateDashboard` | `backend/app/routers/dashboard.py::get_summary` |
 | Status pill colours | `frontend/index.html::STATUS_PILL` | CSS `.p-*` classes in the `<style>` block (no red, per `AGENTS.md`) |
 | Countries / currencies list | `frontend/index.html::COUNTRIES`, `frontend/index.html::CURRENCY_SYMBOLS` | `backend/app/schemas.py::InvoiceCreate` (3-letter pattern) |
@@ -55,7 +55,7 @@ consts: `backend/app/main.py::FRONTEND_DIR`; `backend/app/config.py::Settings` (
 - `secret_key` dev placeholder (refused when DEBUG=false; Render generates) -> `backend/app/auth.py`, `backend/app/main.py`; `database_url` sqlite:///./data/app.db -> `backend/app/db.py`
 - `debug` True (Render "false") -> `backend/app/main.py`; `cors_origins` localhost/127.0.0.1 on :8000/:5500 + `null` -> `backend/app/main.py`
 - `auth_rate_limit` 10 (Render 30), `auth_rate_window` 900, `trusted_proxy_hops` 0 (ge=0; Render 1) -> `backend/app/main.py` (F3)
-- `access_token_minutes` 120 -> `backend/app/auth.py`; `logos_dir` backend/data/logos -> `backend/app/main.py`, `backend/app/routers/profile.py`, `backend/app/repositories/users.py`, `backend/app/services/demo_service.py`
+- `access_token_minutes` 120 -> `backend/app/auth.py::create_access_token`; `logos_dir` backend/data/logos -> `backend/app/main.py`, `backend/app/routers/profile.py`, `backend/app/repositories/users.py`, `backend/app/services/demo_service.py`
 - `scheduler_enabled` True -> `backend/app/main.py::lifespan`; `scheduler_time` "09:00" -> `backend/app/services/scheduler.py`
 - `demo_enabled` True -> `backend/app/main.py`, `backend/app/routers/auth.py`, `backend/app/services/scheduler.py`
 - `max_reminders_per_day` 50 (ge=1), `allow_outbound_email` False, `smtp_host` "", `smtp_port` 587, `smtp_user`/`smtp_pass`/`smtp_from` "", `smtp_use_tls` True -> `backend/app/services/reminder_service.py`
@@ -67,8 +67,8 @@ gotchas: no Alembic; schema changes = `create_all` + guarded `ALTER TABLE` list 
 does: register, login, `GET /api/auth/me`; bcrypt hashes; HS256 JWT with `sub` (user id) + `uat` (account creation stamp) so a reused id never accepts an old token.
 entry: `backend/app/routers/auth.py::register`, `backend/app/routers/auth.py::login`, `backend/app/deps.py::get_current_user`
 consts: `backend/app/auth.py::ALGORITHM` ("HS256"), `backend/app/config.py::access_token_minutes` (120)
-files: `backend/app/auth.py` (`hash_password`, `verify_password`, `user_stamp`, `create_user_token`, `verify_token`), `backend/app/services/auth_service.py` (`register_user`, `login_user`), `backend/app/repositories/users.py`, `backend/app/deps.py`
-flow: POST login -> `login_user` -> `create_user_token` -> frontend stores token -> every route `Depends(get_current_user)` -> `verify_token` + `user_stamp` match
+files: `backend/app/auth.py` (`hash_password`, `verify_password`, `user_stamp`, `create_access_token` (lifetime), `create_user_token`, `verify_token`), `backend/app/services/auth_service.py` (`register_user`, `login_user`), `backend/app/repositories/users.py`, `backend/app/deps.py`
+flow: POST login -> `login_user` -> `create_user_token` -> `create_access_token` -> frontend stores token -> every route `Depends(get_current_user)` -> `verify_token` + `user_stamp` match
 tests: `backend/tests/test_auth.py`, `backend/tests/test_security.py`
 gotchas: login reuses `UserCreate`, so login passwords also need 8-72 chars. Passwords over 72 UTF-8 bytes are rejected in `backend/app/schemas.py::_check_bcrypt_length`. Register fails with a generic "Registration failed" for taken emails and the reserved `DEMO_EMAIL`. `User` uses `sqlite_autoincrement` so ids are not reused. `verify_password` takes (hash, plain) in that order.
 
@@ -127,7 +127,7 @@ does: get/update `business_name`; upload one logo per user (png/jpg/gif/webp, ma
 entry: `backend/app/routers/profile.py::upload_logo`, `backend/app/routers/profile.py::get_logo`, `backend/app/routers/profile.py::update_business_profile`
 files: `backend/app/routers/profile.py`, `backend/app/repositories/users.py` (`update_business_name`, `set_logo_path`, `get_user_profile`)
 tests: `backend/tests/test_security.py`
-gotchas: the 2 MB limit and allowed extensions are inline literals, not constants. DB stores `logos/{file}`; only the filename part is joined onto `LOGOS_DIR/`. Logo needs the bearer token, so the frontend fetches it as a blob, not via `<img src>`.
+gotchas: 2 MB limit + extensions are inline (Where row). DB stores `logos/{file}`; only the filename part is joined onto `LOGOS_DIR/`. Logo needs the bearer token, so the frontend fetches it as a blob, not via `<img src>`.
 
 ## F10 Account deletion
 does: `DELETE /api/profile` with the current password removes reminders, invoices, clients, the user and the logo file.
