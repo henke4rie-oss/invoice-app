@@ -3,6 +3,7 @@
 The demo user has a random, unrecoverable password (it can only be entered through
 POST /api/auth/demo), never sends real email, and is re-seeded on a schedule.
 """
+
 import logging
 import secrets
 import shutil
@@ -33,7 +34,8 @@ _CLIENTS = [
     ("Ethan Brooks", "Brooks & Co. Legal", "ethan.brooks@example.net", "+1 415 555 0106"),
 ]
 
-# (number, client index, amount_cents, currency, issued N days ago, due in N days (negative = past), status, notes)
+# (number, client index, amount_cents, currency, issued N days ago, due in N days (negative = past),
+# status, notes)
 _INVOICES = [
     ("DEMO-1001", 0, 1250000, "ZAR", 70, -40, "paid", "Brand identity refresh"),
     ("DEMO-1002", 1, 480000, "ZAR", 55, -25, "paid", "Flyer design and print run"),
@@ -85,7 +87,10 @@ def _wipe(db: Session, user: User) -> None:
 
 
 def _seed_logo(user: User) -> None:
-    """Give the demo business its example logo. Never fails the reset: no logo is better than no demo."""
+    """Give the demo business its example logo.
+
+    Never fails the reset: no logo is better than no demo.
+    """
     try:
         logos_dir = Path(settings.logos_dir)
         logos_dir.mkdir(parents=True, exist_ok=True)
@@ -101,9 +106,13 @@ def reset_demo_data(db: Session) -> User:
     user = db.query(User).filter(User.email == DEMO_EMAIL).first()
     if user is not None and not user.is_demo:
         # A real account already owns this address: never touch it.
-        raise RuntimeError("A regular account already uses the demo email; demo mode is unavailable")
+        raise RuntimeError(
+            "A regular account already uses the demo email; demo mode is unavailable"
+        )
     if user is None:
-        user = User(email=DEMO_EMAIL, password_hash=hash_password(secrets.token_urlsafe(32)), is_demo=True)
+        user = User(
+            email=DEMO_EMAIL, password_hash=hash_password(secrets.token_urlsafe(32)), is_demo=True
+        )
         db.add(user)
         db.flush()
 
@@ -115,7 +124,15 @@ def reset_demo_data(db: Session) -> User:
     today = now.replace(hour=0, minute=0, second=0, microsecond=0)
 
     clients = [
-        Client(user_id=user.id, name=name, company=company, email=email, phone=phone, created_at=now, updated_at=now)
+        Client(
+            user_id=user.id,
+            name=name,
+            company=company,
+            email=email,
+            phone=phone,
+            created_at=now,
+            updated_at=now,
+        )
         for name, company, email, phone in _CLIENTS
     ]
     db.add_all(clients)
@@ -125,9 +142,17 @@ def reset_demo_data(db: Session) -> User:
     for number, client_idx, amount, currency, issued_ago, due_in, status, notes in _INVOICES:
         issued = today - timedelta(days=issued_ago)
         invoices[number] = Invoice(
-            user_id=user.id, client_id=clients[client_idx].id, number=number, amount_cents=amount,
-            currency=currency, issue_date=issued, due_date=today + timedelta(days=due_in),
-            status=status, notes=notes, created_at=issued, updated_at=issued,
+            user_id=user.id,
+            client_id=clients[client_idx].id,
+            number=number,
+            amount_cents=amount,
+            currency=currency,
+            issue_date=issued,
+            due_date=today + timedelta(days=due_in),
+            status=status,
+            notes=notes,
+            created_at=issued,
+            updated_at=issued,
         )
     db.add_all(invoices.values())
     db.flush()
@@ -138,12 +163,21 @@ def reset_demo_data(db: Session) -> User:
         invoice = invoices[number]
         link = None
         if channel == "whatsapp" and status == "sent":
-            digits = "".join(ch for ch in client_phone[invoice.client_id] if ch.isdigit())
+            digits = "".join(ch for ch in (client_phone[invoice.client_id] or "") if ch.isdigit())
             text = urllib.parse.quote(f"Reminder: invoice {number} is overdue. Thank you!")
             link = f"https://wa.me/{digits}?text={text}"
         sent_at = now - timedelta(days=sent_ago)
-        reminders.append(Reminder(invoice_id=invoice.id, sent_at=sent_at, channel=channel, status=status,
-                                  error=error, link=link, created_at=sent_at))
+        reminders.append(
+            Reminder(
+                invoice_id=invoice.id,
+                sent_at=sent_at,
+                channel=channel,
+                status=status,
+                error=error,
+                link=link,
+                created_at=sent_at,
+            )
+        )
     db.add_all(reminders)
 
     db.commit()

@@ -1,4 +1,5 @@
 """Demo mode: shared pre-filled account, safe by construction."""
+
 from pathlib import Path
 
 import pytest
@@ -54,7 +55,9 @@ def test_repeated_demo_login_does_not_reseed_or_duplicate(client):
     client.post("/api/clients", json={"name": "Visitor Added"}, headers=_headers(first))
     second = _demo_token(client)
     names = [c["name"] for c in _all(client, second, "clients")]
-    assert "Visitor Added" in names  # shared account: visitors see each other's changes until the daily reset
+    assert (
+        "Visitor Added" in names
+    )  # shared account: visitors see each other's changes until the daily reset
     assert len(names) == 7
 
 
@@ -69,10 +72,14 @@ def test_reset_is_idempotent_and_wipes_visitor_changes(client, db_session):
         demo_id = demo_service.reset_demo_data(db_session).id
 
     me = client.get("/api/auth/me", headers=_headers(token))
-    assert me.status_code == 200 and me.json()["id"] == demo_id  # same user, old token still valid
+    assert me.status_code == 200
+    assert me.json()["id"] == demo_id
     assert len(_all(client, token, "clients")) == 6
     assert len(_all(client, token, "invoices")) == 15
-    assert client.get("/api/profile", headers=_headers(token)).json()["business_name"] == demo_service.DEMO_BUSINESS_NAME
+    assert (
+        client.get("/api/profile", headers=_headers(token)).json()["business_name"]
+        == demo_service.DEMO_BUSINESS_NAME
+    )
 
 
 def test_demo_data_is_isolated_from_real_users(client, db_session, create_user, get_headers):
@@ -84,14 +91,20 @@ def test_demo_data_is_isolated_from_real_users(client, db_session, create_user, 
     assert _all(client, real_token, "invoices") == []
 
     demo_service.reset_demo_data(db_session)
-    assert [c["name"] for c in _all(client, real_token, "clients")] == ["My Real Client"]  # reset never touches real users
+    assert [c["name"] for c in _all(client, real_token, "clients")] == [
+        "My Real Client"
+    ]  # reset never touches real users
     assert len(_all(client, demo_token, "clients")) == 6
 
 
 def test_demo_email_is_reserved_for_registration(client):
-    response = client.post("/api/auth/register", json={"email": DEMO_EMAIL, "password": "longenough1"})
+    response = client.post(
+        "/api/auth/register", json={"email": DEMO_EMAIL, "password": "longenough1"}
+    )
     assert response.status_code == 400
-    response = client.post("/api/auth/register", json={"email": DEMO_EMAIL.upper(), "password": "longenough1"})
+    response = client.post(
+        "/api/auth/register", json={"email": DEMO_EMAIL.upper(), "password": "longenough1"}
+    )
     assert response.status_code == 400
 
 
@@ -103,10 +116,13 @@ def test_demo_account_cannot_be_logged_into_with_a_password(client):
 
 
 def test_regular_account_with_demo_email_is_never_overwritten(client, db_session):
-    """Defensive: if a normal user somehow owns the address, demo mode refuses instead of wiping it."""
-    from app.models import User
+    """Defensive: if a normal user owns the address, demo mode refuses instead of wiping it."""
     from app.auth import hash_password
-    db_session.add(User(email=DEMO_EMAIL, password_hash=hash_password("realpassword1"), is_demo=False))
+    from app.models import User
+
+    db_session.add(
+        User(email=DEMO_EMAIL, password_hash=hash_password("realpassword1"), is_demo=False)
+    )
     db_session.commit()
     response = client.post("/api/auth/demo")
     assert response.status_code == 503
@@ -124,11 +140,16 @@ def test_demo_email_reminders_never_use_smtp(client, monkeypatch):
 
     def boom(*args, **kwargs):
         raise AssertionError("demo account tried to open an SMTP connection")
+
     monkeypatch.setattr("app.services.reminder_service.smtplib.SMTP", boom)
 
     token = _demo_token(client)
     open_invoice = next(i for i in _all(client, token, "invoices") if i["status"] == "sent")
-    response = client.post(f"/api/invoices/{open_invoice['id']}/reminders", json={"channel": "email"}, headers=_headers(token))
+    response = client.post(
+        f"/api/invoices/{open_invoice['id']}/reminders",
+        json={"channel": "email"},
+        headers=_headers(token),
+    )
     assert response.status_code == 201
     body = response.json()
     assert body["status"] == "sent"
@@ -137,15 +158,21 @@ def test_demo_email_reminders_never_use_smtp(client, monkeypatch):
 
 def test_scheduled_reminder_run_skips_demo_user(client, db_session, monkeypatch):
     from app.services import scheduler
+
     _demo_token(client)
     monkeypatch.setattr(scheduler, "SessionLocal", lambda: db_session)
     calls = []
-    monkeypatch.setattr(scheduler, "trigger_overdue_reminders", lambda db, user_id: calls.append(user_id) or {})
+    monkeypatch.setattr(
+        scheduler,
+        "trigger_overdue_reminders",
+        lambda db, user_id: calls.append(user_id) or {},  # type: ignore[func-returns-value, redundant-expr]  # record, return {}
+    )
     scheduler._run_daily_reminders()
     assert calls == []
 
 
 # ---------- "Reset demo data" button ----------
+
 
 def test_reset_endpoint_restores_the_seed_and_removes_visitor_changes(client):
     token = _demo_token(client)
@@ -155,7 +182,14 @@ def test_reset_endpoint_restores_the_seed_and_removes_visitor_changes(client):
     client.post("/api/clients", json={"name": "Visitor Added"}, headers=_headers(token))
     client.put("/api/profile", json={"business_name": "Defaced"}, headers=_headers(token))
     jpeg = b"\xff\xd8\xff" + b"0" * 32  # a different extension than the seeded .png
-    assert client.post("/api/profile/logo", files={"file": ("l.jpg", jpeg, "image/jpeg")}, headers=_headers(token)).status_code == 200
+    assert (
+        client.post(
+            "/api/profile/logo",
+            files={"file": ("l.jpg", jpeg, "image/jpeg")},
+            headers=_headers(token),
+        ).status_code
+        == 200
+    )
     visitor_logo = logos / f"{me['id']}.jpg"
     assert visitor_logo.exists()
     invoices = _all(client, token, "invoices")
@@ -171,15 +205,26 @@ def test_reset_endpoint_restores_the_seed_and_removes_visitor_changes(client):
     assert not visitor_logo.exists()  # the visitor's upload is gone...
     assert profile["logo_url"] is not None  # ...and the example logo is back, byte for byte
     assert client.get("/api/profile/logo", headers=_headers(token)).content == ASSET.read_bytes()
-    assert client.get("/api/auth/me", headers=_headers(token)).status_code == 200  # same session keeps working
+    assert (
+        client.get("/api/auth/me", headers=_headers(token)).status_code == 200
+    )  # same session keeps working
 
 
 def test_reset_overwriting_a_visitor_png_restores_the_example_logo(client):
     token = _demo_token(client)
-    me = client.get("/api/auth/me", headers=_headers(token)).json()
+    client.get("/api/auth/me", headers=_headers(token)).json()
     visitor_png = b"\x89PNG\r\n\x1a\n" + b"visitor" * 8
-    assert client.post("/api/profile/logo", files={"file": ("mine.png", visitor_png, "image/png")}, headers=_headers(token)).status_code == 200
-    assert client.get("/api/profile/logo", headers=_headers(token)).content == visitor_png  # same file name as the seeded logo
+    assert (
+        client.post(
+            "/api/profile/logo",
+            files={"file": ("mine.png", visitor_png, "image/png")},
+            headers=_headers(token),
+        ).status_code
+        == 200
+    )
+    assert (
+        client.get("/api/profile/logo", headers=_headers(token)).content == visitor_png
+    )  # same file name as the seeded logo
     assert client.post("/api/auth/demo/reset", headers=_headers(token)).status_code == 200
     assert client.get("/api/profile/logo", headers=_headers(token)).content == ASSET.read_bytes()
 
@@ -200,6 +245,7 @@ def test_reset_endpoint_404_when_demo_disabled(client, monkeypatch):
 
 # ---------- example logo ----------
 
+
 def test_demo_business_starts_with_the_example_logo(client):
     token = _demo_token(client)
     profile = client.get("/api/profile", headers=_headers(token)).json()
@@ -215,7 +261,9 @@ def test_repeated_resets_leave_exactly_one_logo_file(client, db_session):
     demo_id = client.get("/api/auth/me", headers=_headers(token)).json()["id"]
     for _ in range(3):
         demo_service.reset_demo_data(db_session)
-    assert sorted(p.name for p in Path(settings.logos_dir).glob(f"{demo_id}.*")) == [f"{demo_id}.png"]
+    assert sorted(p.name for p in Path(settings.logos_dir).glob(f"{demo_id}.*")) == [
+        f"{demo_id}.png"
+    ]
 
 
 def test_a_missing_logo_asset_never_breaks_seeding(client, monkeypatch, tmp_path):

@@ -1,9 +1,13 @@
-from datetime import datetime, timezone
+import contextlib
+from collections.abc import Generator
+from datetime import UTC, datetime
+from typing import Any
+
 from sqlalchemy import create_engine, event, text
-from sqlalchemy.orm import sessionmaker, declarative_base
-from typing import Generator
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
+
 from .config import settings
+
 
 def utcnow() -> datetime:
     """Naive UTC 'now' (replacement for the deprecated datetime.utcnow()).
@@ -11,37 +15,43 @@ def utcnow() -> datetime:
     Naive on purpose: SQLite DateTime columns store naive values, so mixing in
     tz-aware datetimes would break comparisons.
     """
-    return datetime.now(timezone.utc).replace(tzinfo=None)
+    return datetime.now(UTC).replace(tzinfo=None)
 
 
-engine = create_engine(
-    settings.database_url,
-    connect_args={"check_same_thread": False}
-)
+engine = create_engine(settings.database_url, connect_args={"check_same_thread": False})
 
 # SQLite: enable foreign keys
 if settings.database_url.startswith("sqlite"):
+
     @event.listens_for(engine, "connect")
-    def _enable_foreign_keys(dbapi_conn, connection_record):
+    def _enable_foreign_keys(dbapi_conn: Any, connection_record: Any) -> None:
         dbapi_conn.execute("PRAGMA foreign_keys=ON")
 
+
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
-Base = declarative_base()
+
+
+class Base(DeclarativeBase):
+    pass
+
 
 # Dependency to get DB session
-def get_db() -> Generator[Session, None, None]:
+def get_db() -> Generator[Session]:
     db = SessionLocal()
     try:
         yield db
     finally:
         db.close()
 
-# Initialize DB (create tables)
-from . import models
 
-def init_db():
+# Initialize DB (create tables)
+# Import for its side effect: registers every model on Base.metadata before create_all.
+from . import models  # noqa: E402, F401 - must follow Base; models imports Base from here
+
+
+def init_db() -> None:
     Base.metadata.create_all(bind=engine)
-    
+
     # Guarded ALTERs to add columns to databases created before they existed
     for statement in (
         "ALTER TABLE clients ADD COLUMN phone VARCHAR",
@@ -50,8 +60,6 @@ def init_db():
         "ALTER TABLE reminders ADD COLUMN link VARCHAR",
         "ALTER TABLE users ADD COLUMN is_demo BOOLEAN NOT NULL DEFAULT 0",
     ):
-        try:
-            with engine.begin() as conn:
-                conn.execute(text(statement))
-        except Exception:
-            pass  # column already exists
+        # An error here means the column already exists
+        with contextlib.suppress(Exception), engine.begin() as conn:
+            conn.execute(text(statement))

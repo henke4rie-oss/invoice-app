@@ -1,0 +1,47 @@
+# Strict types and lint for the invoice-app backend. scripts/check.sh runs all of it; CI runs check.sh.
+# Run from backend/ (the code imports itself as `app.*`).
+
+[tool.ruff]
+line-length = 100
+target-version = "py314"
+
+[tool.ruff.lint]
+select = ["E", "W", "F", "I", "B", "UP", "SIM", "C4", "PIE", "RUF", "DTZ", "S", "PT"]
+
+[tool.ruff.lint.flake8-bugbear]
+# FastAPI dependency markers are meant to be called in parameter defaults.
+extend-immutable-calls = [
+  "fastapi.Depends", "fastapi.Query", "fastapi.Path", "fastapi.Body", "fastapi.Form",
+  "fastapi.File", "fastapi.Header", "fastapi.Cookie", "fastapi.Security",
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101", "S105", "S106", "S108", "S311"]
+
+[tool.mypy]
+python_version = "3.14"
+files = ["app", "tests", "scripts"]
+# tests/ and scripts/ have no __init__.py: name modules by path so the tests.* override matches.
+mypy_path = "."
+explicit_package_bases = true
+exclude = ["^\\.venv/", "^build/", "^dist/"]
+strict = true
+warn_unreachable = true
+enable_error_code = ["ignore-without-code", "redundant-expr", "truthy-bool"]
+plugins = ["pydantic.mypy"]
+
+[tool.pydantic-mypy]
+init_forbid_extra = true
+init_typed = true
+warn_required_dynamic_aliases = true
+
+# APScheduler 3.x ships no type hints.
+[[tool.mypy.overrides]]
+module = ["apscheduler.*"]
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = ["tests.*"]
+disallow_untyped_defs = false
+disallow_incomplete_defs = false
+disallow_untyped_calls = false

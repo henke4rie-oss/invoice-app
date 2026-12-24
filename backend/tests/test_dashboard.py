@@ -1,4 +1,5 @@
 from datetime import timedelta
+
 from app.db import utcnow
 
 
@@ -25,8 +26,14 @@ def test_dashboard_and_summary(client, create_user, get_headers):
 
     # Another user's data must not leak in
     _, _, other_token = create_user()
-    other_client = client.post("/api/clients", json={"name": "Other"}, headers=get_headers(other_token)).json()["id"]
-    client.post("/api/invoices", json=_invoice(other_client, "O-1", 999999), headers=get_headers(other_token))
+    other_client = client.post(
+        "/api/clients", json={"name": "Other"}, headers=get_headers(other_token)
+    ).json()["id"]
+    client.post(
+        "/api/invoices",
+        json=_invoice(other_client, "O-1", 999999),
+        headers=get_headers(other_token),
+    )
 
     data = client.get("/api/dashboard/", headers=headers).json()
     assert data["total_clients"] == 2
