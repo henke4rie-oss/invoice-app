@@ -3,6 +3,7 @@
 <!-- Update a block in the same commit as its feature, then run `python scripts/check_feature_map.py`. -->
 <!-- map-ignore: backend/tests/ -->
 <!-- Keys: does, entry, consts (values), files, flow, tests, gotchas. map-ignore skips coverage only; every path here is still checked. -->
+**Values:** all constants and settings with readers, copies, tests and UNREAD flags: `TUNABLES.md` (from `scripts/gen_tunables.py`; CI fails if stale). Check it before changing a value.
 
 **What:** invoice + late-payment reminder SaaS: per-user clients and invoices, email/WhatsApp reminders (manual and daily job), dashboard, business logo, shared hourly-reset live demo.
 **Stack:** Python 3.14, FastAPI, SQLAlchemy 2 on SQLite, Pydantic v2, python-jose JWT, bcrypt, APScheduler. Frontend: one `frontend/index.html` (inline CSS + vanilla JS, no build step).
