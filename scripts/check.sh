@@ -1,14 +1,4 @@
 #!/usr/bin/env bash
-# One gate for strict types and lint. Same file in every repo (copied from the playbook).
-# Exit 0 only when every check passes. Run it before every commit; CI runs it too.
-#
-# Usage: scripts/check.sh          check only
-#        scripts/check.sh --fix    let ruff / eslint fix what they can, then check
-#
-# Python: every folder (the repo root, or one level down) whose pyproject.toml has a
-#         [tool.mypy] section gets `ruff check`, `ruff format --check` and `mypy`.
-# JS/TS:  every folder (root, or one level down) whose package.json has a "typecheck"
-#         or "lint" script gets `npm run typecheck` and `npm run lint`.
 set -u
 
 root=$(git rev-parse --show-toplevel 2>/dev/null || (cd "$(dirname "$0")/.." && pwd))
@@ -56,7 +46,8 @@ in_dir() {
 dirs=(.)
 for d in */; do
   d=${d%/}
-  case "$d" in node_modules | .venv | venv | dist | build) continue ;; esac
+  case "$d" in node_modules | .venv | venv | dist | build | templates) continue ;; esac
+  git check-ignore -q "$d" 2>/dev/null && continue
   dirs+=("$d")
 done
 
@@ -71,7 +62,11 @@ for d in "${dirs[@]}"; do
     fi
     run in_dir "$d" tool "$py" ruff check .
     run in_dir "$d" tool "$py" ruff format --check .
-    run in_dir "$d" tool "$py" mypy
+    if grep -q '^files[[:space:]]*=' "$d/pyproject.toml"; then
+      run in_dir "$d" tool "$py" mypy
+    else
+      run in_dir "$d" tool "$py" mypy .
+    fi
   fi
   if [ -f "$d/package.json" ]; then
     has_tc=$(grep -c '"typecheck"[[:space:]]*:' "$d/package.json")
